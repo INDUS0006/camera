@@ -8,8 +8,8 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
-from .models import School, SchoolStats, Activity
-from .serializers import SchoolSerializer, ActivitySerializer
+from .models import School, SchoolStats, Activity, SupportTicket
+from .serializers import SchoolSerializer, ActivitySerializer, SupportTicketSerializer
 from main_login.permissions import IsSuperAdmin
 from main_login.models import User, Role
 
@@ -180,4 +180,109 @@ class ActivityViewSet(viewsets.ReadOnlyModelViewSet):
     search_fields = ['description', 'activity_type']
     ordering_fields = ['created_at']
     ordering = ['-created_at']
+
+
+class SupportTicketViewSet(viewsets.ModelViewSet):
+    """ViewSet for Support Tickets"""
+    queryset = SupportTicket.objects.all()
+    serializer_class = SupportTicketSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['status', 'priority', 'school', 'category']
+    search_fields = ['description', 'category', 'school__school_name']
+    ordering_fields = ['created_at', 'priority']
+    ordering = ['-created_at']
+
+    def get_queryset(self):
+        """
+        Filter tickets based on user role.
+        SuperAdmins see all, Management Admins see only their school's tickets.
+        """
+        user = self.request.user
+        if not user.is_authenticated:
+            return SupportTicket.objects.none()
+        
+        # SuperAdmin (Role 1 or check by name)
+        if user.role and user.role.name == 'super_admin':
+            return SupportTicket.objects.all()
+        
+        # Get school_id robustly using utility
+        from main_login.utils import get_user_school_id
+        school_id = get_user_school_id(user)
+        
+        if school_id:
+            return SupportTicket.objects.filter(school_id=school_id)
+            
+        return SupportTicket.objects.none()
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        # Automatically assign user and school from request
+        user = self.request.user
+        from main_login.utils import get_user_school
+        school = get_user_school(user)
+        
+        ticket = serializer.save(user=user, school=school)
+        
+        # Handle multiple attachments
+        from .models import TicketAttachment
+        attachments = request.FILES.getlist('attachments')
+        for attachment in attachments:
+            TicketAttachment.objects.create(ticket=ticket, file=attachment)
+            
+        # Also handle legacy "attachment" field if it was passed as single file
+        legacy_attachment = request.FILES.get('attachment')
+        if legacy_attachment and not attachments:
+             TicketAttachment.objects.create(ticket=ticket, file=legacy_attachment)
+             
+        return Response(self.get_serializer(ticket).data, status=status.HTTP_201_CREATED)
+
+    def perform_create(self, serializer):
+        # This is now handled by create()
+        pass
+
+    @action(detail=True, methods=['post'])
+    def update_status(self, request, pk=None):
+        ticket = self.get_object()
+        status_value = request.data.get('status')
+        if status_value:
+            ticket.status = status_value
+            ticket.save()
+            return Response({'status': 'status updated', 'new_status': ticket.status})
+        return Response({'error': 'status not provided'}, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['post'])
+    def reply(self, request, pk=None):
+        """
+        Create a new reply for this ticket.
+        Supports both text and image attachments.
+        """
+        ticket = self.get_object()
+        message = request.data.get('reply') or request.data.get('message')
+        attachment = request.FILES.get('attachment')
+        
+        if not message and not attachment:
+            return Response({'error': 'Message or attachment is required'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Determine sender_role based on user role
+        sender_role = 'Management'
+        if self.request.user.role and self.request.user.role.name == 'super_admin':
+            sender_role = 'SuperAdmin'
+        
+        from .models import TicketReply
+        reply = TicketReply.objects.create(
+            ticket=ticket,
+            sender=self.request.user,
+            sender_role=sender_role,
+            message=message or '',
+            attachment=attachment
+        )
+        
+        from .serializers import TicketReplySerializer
+        return Response({
+            'status': 'reply saved',
+            'data': TicketReplySerializer(reply).data
+        }, status=status.HTTP_201_CREATED)
 

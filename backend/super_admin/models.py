@@ -129,3 +129,81 @@ class Activity(models.Model):
         verbose_name_plural = 'Activities'
         ordering = ['-created_at']
 
+
+class SupportTicket(models.Model):
+    """Model for support tickets raised by schools"""
+    STATUS_CHOICES = [
+        ('new', 'New 🔴'),
+        ('open', 'Open'),
+        ('in_progress', 'In Progress'),
+        ('resolved', 'Resolved'),
+    ]
+    PRIORITY_CHOICES = [
+        ('low', 'Low'),
+        ('medium', 'Medium'),
+        ('high', 'High'),
+        ('urgent', 'Urgent'),
+    ]
+
+    ticket_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    school = models.ForeignKey(School, on_delete=models.CASCADE, related_name='support_tickets')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='raised_tickets', null=True, blank=True)
+    user_role = models.CharField(max_length=100, default='Management')
+    category = models.CharField(max_length=200)
+    description = models.TextField()
+    attachment = models.ImageField(upload_to='support_attachments/', null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='new')
+    priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default='medium')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'support_tickets'
+        verbose_name = 'Support Ticket'
+        verbose_name_plural = 'Support Tickets'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Ticket {self.ticket_id} - {self.school.school_name}"
+
+
+class TicketReply(models.Model):
+    """Model for replies to support tickets"""
+    SENDER_ROLE_CHOICES = [
+        ('Management', 'Management'),
+        ('SuperAdmin', 'SuperAdmin'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ticket = models.ForeignKey(SupportTicket, on_delete=models.CASCADE, related_name='replies')
+    sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name='ticket_replies')
+    sender_role = models.CharField(max_length=20, choices=SENDER_ROLE_CHOICES)
+    message = models.TextField()
+    attachment = models.ImageField(upload_to='support_attachments/', null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'support_ticket_replies'
+        verbose_name = 'Ticket Reply'
+        verbose_name_plural = 'Ticket Replies'
+        ordering = ['created_at'] # Chronological order
+
+    def __str__(self):
+        return f"Reply from {self.sender_role} on Ticket {self.ticket.ticket_id}"
+
+
+class TicketAttachment(models.Model):
+    """Model for multiple attachments to support tickets"""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    ticket = models.ForeignKey(SupportTicket, on_delete=models.CASCADE, related_name='attachments')
+    file = models.FileField(upload_to='support_attachments/')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'support_ticket_attachments'
+        verbose_name = 'Ticket Attachment'
+        verbose_name_plural = 'Ticket Attachments'
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f"Attachment {self.id} for Ticket {self.ticket.ticket_id}"

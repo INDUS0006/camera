@@ -8,6 +8,7 @@ import 'admin-billing.dart' as billing;
 import 'admin-add-school.dart' as add_school;
 import 'admin-school-details.dart' as school_details;
 import 'admin-school-management.dart' as school_management;
+import 'admin-support-requests.dart' as support_requests;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -428,6 +429,9 @@ class _SidebarState extends State<Sidebar> {
       case 'billing':
         targetScreen = const billing.BillingDashboard();
         break;
+      case 'support_requests':
+        targetScreen = const support_requests.SupportRequestsDashboard();
+        break;
       case 'reports':
         // For now, show a placeholder - you can create admin-reports.dart later
         ScaffoldMessenger.of(context).showSnackBar(
@@ -574,6 +578,12 @@ class _SidebarState extends State<Sidebar> {
                     title: 'Settings',
                     isActive: activeSection == 'settings',
                     onTap: () => navigateTo('settings'),
+                  ),
+                  SidebarNavItem(
+                    icon: '🆘',
+                    title: 'Support Requests',
+                    isActive: activeSection == 'support_requests',
+                    onTap: () => navigateTo('support_requests'),
                   ),
                 ],
               ),

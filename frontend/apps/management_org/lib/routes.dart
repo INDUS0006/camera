@@ -27,6 +27,7 @@ import 'add_newactivity.dart';
 import 'add_newBus.dart';
 import 'add_event.dart';
 import 'edit_event.dart';
+import 'pages/support_request_page.dart';
 
 
 class ManagementRoutePages {
@@ -76,6 +77,7 @@ class ManagementRoutePages {
       final eventId = args is int ? args : null;
       return EditEventPage(eventId: eventId);
     },
+    ManagementRoutes.supportRequest: (_) => const SupportRequestPage(),
   };
 }
 

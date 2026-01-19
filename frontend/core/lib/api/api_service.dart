@@ -446,7 +446,71 @@ class ApiService {
         );
       }
     } catch (e) {
-      return ApiResponse.error('Upload error: ${e.toString()}');
+      return ApiResponse.error("Upload error: ${e.toString()}");
+    }
+  }
+
+  // Upload multiple files (multipart/form-data)
+  Future<ApiResponse> uploadFiles(
+    String endpoint, {
+    required List<Uint8List> fileBytesList,
+    required List<String> fileNames,
+    String method = "POST",
+    String fieldName = "files",
+    Map<String, String>? additionalFields,
+    bool retryOn401 = true,
+  }) async {
+    try {
+      final uri = Uri.parse(Endpoints.buildUrl(endpoint));
+      final request = http.MultipartRequest(method, uri);
+      final headers = _getHeaders(isMultipart: true);
+      headers.remove("Content-Type");
+      request.headers.addAll(headers);
+
+      for (int i = 0; i < fileBytesList.length; i++) {
+        request.files.add(http.MultipartFile.fromBytes(
+          fieldName,
+          fileBytesList[i],
+          filename: fileNames[i],
+        ));
+      }
+
+      if (additionalFields != null) {
+        request.fields.addAll(additionalFields);
+      }
+
+      final streamedResponse = await request.send().timeout(_timeout);
+      final response = await http.Response.fromStream(streamedResponse);
+
+      if (response.statusCode == 401 && retryOn401) {
+        final refreshed = await _refreshAccessToken();
+        if (refreshed) {
+          return uploadFiles(
+            endpoint,
+            fileBytesList: fileBytesList,
+            fileNames: fileNames,
+            method: method,
+            fieldName: fieldName,
+            additionalFields: additionalFields,
+            retryOn401: false,
+          );
+        }
+      }
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = jsonDecode(response.body);
+        return ApiResponse.success(data: data);
+      } else {
+        final errorData = jsonDecode(response.body);
+        return ApiResponse.error(
+          errorData["detail"]?.toString() ??
+              errorData["message"]?.toString() ??
+              "Upload failed with status ${response.statusCode}",
+          data: errorData,
+        );
+      }
+    } catch (e) {
+      return ApiResponse.error("Upload error: ${e.toString()}");
     }
   }
 }

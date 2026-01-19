@@ -148,6 +148,12 @@ class ManagementSidebar extends StatelessWidget {
                     isActive: activeRoute == '/bus_routes', // Assuming distinct route
                     onTap: () => _navigateToRoute(context, '/bus_routes'),
                   ),
+                  SidebarNavItem(
+                    icon: '🆘',
+                    title: 'Support Required',
+                    isActive: activeRoute == '/support-request',
+                    onTap: () => _navigateToRoute(context, '/support-request'),
+                  ),
                   // Add other routes as necessary
                 ],
               ),

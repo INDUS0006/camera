@@ -10,6 +10,7 @@ app_name = 'super_admin'
 router = DefaultRouter()
 router.register(r'schools', views.SchoolViewSet, basename='school')
 router.register(r'activities', views.ActivityViewSet, basename='activity')
+router.register(r'support-tickets', views.SupportTicketViewSet, basename='support-ticket')
 
 urlpatterns = [
     path('', include(router.urls)),

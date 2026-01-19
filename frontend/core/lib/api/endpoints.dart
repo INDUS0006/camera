@@ -17,6 +17,7 @@ class Endpoints {
   static const String adminSchoolDetails = '/super-admin/schools/{id}/';
   static const String adminRevenue = '/admin/revenue';
   static const String adminBilling = '/admin/billing';
+  static const String supportTickets = '/super-admin/support-tickets/';
 
   // Management endpoints
   static const String students = '/management-admin/students/';

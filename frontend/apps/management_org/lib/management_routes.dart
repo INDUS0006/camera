@@ -26,5 +26,6 @@ class ManagementRoutes {
   static const String addNewBus = '/add-new-bus';
   static const String addEvent = '/add-event';
   static const String editEvent = '/edit-event';
+  static const String supportRequest = '/support-request';
 }
 

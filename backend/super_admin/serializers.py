@@ -2,7 +2,7 @@
 Serializers for super_admin app
 """
 from rest_framework import serializers
-from .models import School, SchoolStats, Activity
+from .models import School, SchoolStats, Activity, SupportTicket, TicketReply, TicketAttachment
 from main_login.serializers import UserSerializer
 
 
@@ -112,4 +112,39 @@ class ActivitySerializer(serializers.ModelSerializer):
             'description', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
+
+
+class TicketAttachmentSerializer(serializers.ModelSerializer):
+    """Serializer for TicketAttachment model"""
+    class Meta:
+        model = TicketAttachment
+        fields = ['id', 'file', 'created_at']
+
+
+class TicketReplySerializer(serializers.ModelSerializer):
+    """Serializer for TicketReply model"""
+    sender_name = serializers.ReadOnlyField(source='sender.get_full_name')
+
+    class Meta:
+        model = TicketReply
+        fields = [
+            'id', 'ticket', 'sender', 'sender_name', 'sender_role',
+            'message', 'attachment', 'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
+
+
+class SupportTicketSerializer(serializers.ModelSerializer):
+    """Serializer for SupportTicket model"""
+    school_name = serializers.ReadOnlyField(source='school.school_name')
+    principal_name = serializers.ReadOnlyField(source='school.principal_name')
+    school_email = serializers.ReadOnlyField(source='school.email')
+    user_name = serializers.ReadOnlyField(source='user.get_full_name')
+    replies = TicketReplySerializer(many=True, read_only=True)
+    attachments = TicketAttachmentSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SupportTicket
+        fields = '__all__'
+        read_only_fields = ['ticket_id', 'school', 'created_at', 'updated_at']
 

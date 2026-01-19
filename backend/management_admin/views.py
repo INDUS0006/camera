@@ -186,7 +186,7 @@ class TeacherViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             profile_photo_url = default_storage.url(saved_path)
         
         # Prepare data for serializer
-        data = request.data.copy()
+        data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
         if 'profile_photo' in data:
             if profile_photo_file:
                 # Remove the file from data, we'll add the URL instead
@@ -1201,9 +1201,8 @@ class BusViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                         status=status.HTTP_404_NOT_FOUND
                     )
                 # Create mutable copy of request data and add school_id
-                mutable_data = request.data.copy()
-                if hasattr(mutable_data, '_mutable'):
-                    mutable_data._mutable = True
+                # Using .dict() or dict() instead of .copy() to avoid deepcopy issues with file streams
+                mutable_data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
                 mutable_data['school'] = school.school_id
                 # Update request data
                 request._full_data = mutable_data
@@ -1516,17 +1515,11 @@ class EventViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                     
                     if school:
                         # Create mutable copy of request data and add school_id
-                        mutable_data = request.data.copy()
-                        if hasattr(mutable_data, '_mutable'):
-                            mutable_data._mutable = True
+                        # Using .dict() or dict() instead of .copy() to avoid deepcopy issues with file streams
+                        mutable_data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
                         mutable_data['school'] = school.school_id
-                        # Update request data - use QueryDict for proper handling
-                        from django.http import QueryDict
-                        if isinstance(request.data, QueryDict):
-                            request._full_data = QueryDict('', mutable=True)
-                            request._full_data.update(mutable_data)
-                        else:
-                            request._full_data = mutable_data
+                        # Update request data
+                        request._full_data = mutable_data
                     else:
                         return Response(
                             {
@@ -1551,17 +1544,11 @@ class EventViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                 try:
                     school = School.objects.first()
                     if school:
-                        mutable_data = request.data.copy()
-                        if hasattr(mutable_data, '_mutable'):
-                            mutable_data._mutable = True
+                        # Using .dict() or dict() instead of .copy() to avoid deepcopy issues with file streams
+                        mutable_data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
                         mutable_data['school'] = school.school_id
-                        # Update request data - use QueryDict for proper handling
-                        from django.http import QueryDict
-                        if isinstance(request.data, QueryDict):
-                            request._full_data = QueryDict('', mutable=True)
-                            request._full_data.update(mutable_data)
-                        else:
-                            request._full_data = mutable_data
+                        # Update request data
+                        request._full_data = mutable_data
                     else:
                         return Response(
                             {
