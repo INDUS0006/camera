@@ -44,6 +44,7 @@ dependencies:
 
   # Add the image_picker package here, explicitly declaring its source and version.
   image_picker: ^1.1.2
+  file_picker: ^8.1.6
 
   # Main login package for navigation
   main_login:

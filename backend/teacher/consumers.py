@@ -120,8 +120,11 @@ class TeacherStudentChatConsumer(AsyncWebsocketConsumer):
             'recipient': event.get('recipient', ''),
             'recipient_id': event.get('recipient_id', ''),
             'message': event['message'],
+            'message_type': event.get('message_type', 'text'),
             'timestamp': event.get('timestamp', ''),
             'message_id': event.get('message_id', ''),
+            'attachment_url': event.get('attachment_url'),
+            'attachment_name': event.get('attachment_name'),
         }))
 
     @database_sync_to_async

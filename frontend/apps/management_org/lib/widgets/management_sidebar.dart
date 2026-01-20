@@ -149,7 +149,7 @@ class ManagementSidebar extends StatelessWidget {
                     onTap: () => _navigateToRoute(context, '/bus_routes'),
                   ),
                   SidebarNavItem(
-                    icon: '🆘',
+                    icon: Icons.contact_support,
                     title: 'Support Required',
                     isActive: activeRoute == '/support-request',
                     onTap: () => _navigateToRoute(context, '/support-request'),
@@ -166,7 +166,7 @@ class ManagementSidebar extends StatelessWidget {
 }
 
 class SidebarNavItem extends StatefulWidget {
-  final String icon;
+  final dynamic icon;
   final String title;
   final VoidCallback? onTap;
   final bool isActive;
@@ -221,10 +221,12 @@ class _SidebarNavItemState extends State<SidebarNavItem> {
                 : [],
           ),
           child: ListTile(
-            leading: Text(
-              widget.icon,
-              style: const TextStyle(fontSize: 18),
-            ),
+            leading: widget.icon is IconData
+                ? Icon(widget.icon, size: 24, color: Colors.white)
+                : Text(
+                    widget.icon,
+                    style: const TextStyle(fontSize: 18),
+                  ),
             title: Text(
               widget.title,
               style: TextStyle(

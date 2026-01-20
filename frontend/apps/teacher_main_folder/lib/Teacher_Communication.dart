@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'services/api_service.dart' as api;
 import 'services/realtime_chat_service.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
+import 'dart:io';
 
 class TeacherCommunicationScreen extends StatefulWidget {
   final VoidCallback onToggleTheme;
@@ -260,11 +263,13 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
             user = {};
           }
           
-          // Get student ID - use email (primary key) or student_id
-          final studentId = studentMap['email']?.toString() ?? 
+          // Get student ID - prioritize user_id for chat compatibility
+          final studentId = user?['user_id']?.toString() ?? 
+                           studentMap['user_id']?.toString() ?? 
+                           user?['id']?.toString() ??
+                           studentMap['id']?.toString() ??
                            studentMap['student_id']?.toString() ?? 
-                           user?['user_id']?.toString() ?? 
-                           studentMap['user_id']?.toString() ?? '';
+                           studentMap['email']?.toString() ?? '';
           
           // Use student_name as primary identifier (not username)
           final studentName = studentMap['student_name']?.toString() ?? 
@@ -370,6 +375,74 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
         } catch (e) {
           debugPrint('Error processing teacher: $e');
         }
+      }
+      
+      // Fetch active conversations (Recent Chats)
+      // This provides unread counts and last messages for the "WhatsApp-like" view
+      debugPrint('Fetching conversations...');
+      try {
+        final conversations = await api.ApiService.fetchConversations();
+        debugPrint('Fetched ${conversations.length} active conversations');
+        
+        for (var conv in conversations) {
+          try {
+            final contactData = conv['contact'] as Map<String, dynamic>;
+            final lastMsgData = conv['last_message'] as Map<String, dynamic>?;
+            final unreadCount = conv['unread_count'] as int? ?? 0;
+            
+            final userId = contactData['id']?.toString().trim() ?? '';
+            if (userId.isEmpty || userId == _currentTeacherUserId) continue;
+            
+            // If contact doesn't exist yet (e.g. might be a parent or filtered out student), add it
+            if (!_contacts.containsKey(userId)) {
+              final username = contactData['username'] as String? ?? '';
+              final firstName = contactData['first_name'] as String? ?? '';
+              final lastName = contactData['last_name'] as String? ?? '';
+              final name = '$firstName $lastName'.trim();
+              final role = contactData['role'] as String? ?? 'User';
+              
+              _contacts[userId] = ChatContact(
+                id: userId,
+                name: name.isNotEmpty ? name : username,
+                username: username,
+                type: role.toLowerCase().contains('student') ? ContactType.student : ContactType.teacher, // Approximation
+                className: '', // Details might be missing but that's okay for chat list
+                grade: '',
+                avatar: _getInitials(name.isNotEmpty ? name : username),
+              );
+              debugPrint('Added contact from conversation: ${name} ($userId)');
+            }
+            
+            // Update unread count - Always update to sync zero counts
+            _unreadCounts[userId] = unreadCount;
+            if (unreadCount > 0) {
+              debugPrint('Set unread count for $userId to $unreadCount');
+            }
+            
+            // Update last message if messages list is empty
+            if (lastMsgData != null) {
+              _messages[userId] ??= [];
+              // Only add if empty to avoid duplicates with real-time updates
+              if (_messages[userId]!.isEmpty) {
+                final lastMsg = ChatMessage(
+                  id: lastMsgData['message_id']?.toString() ?? '',
+                  text: lastMsgData['message_text']?.toString() ?? 
+                        (lastMsgData['attachment'] != null ? '📎 Attachment' : 
+                         (lastMsgData['message'] != null ? lastMsgData['message'].toString() : '')),
+                  senderId: (lastMsgData['sender'] as Map?)?['user_id']?.toString() ?? '',
+                  isSent: (lastMsgData['sender'] as Map?)?['user_id']?.toString() == _currentTeacherUserId,
+                  timestamp: lastMsgData['created_at']?.toString() ?? DateTime.now().toIso8601String(),
+                  isRead: lastMsgData['is_read'] == true,
+                );
+                _messages[userId]!.add(lastMsg);
+              }
+            }
+          } catch (e) {
+            debugPrint('Error processing conversation item: $e');
+          }
+        }
+      } catch (e) {
+        debugPrint('Error fetching conversations: $e');
       }
 
       debugPrint('Total contacts loaded: ${_contacts.length}');
@@ -530,7 +603,11 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
       
       if (aMessages != null && aMessages.isNotEmpty) {
         try {
-          aTime = DateTime.parse(aMessages.last.timestamp);
+          String aTimeStr = aMessages.last.timestamp;
+          if (!aTimeStr.endsWith('Z') && !aTimeStr.contains('+')) {
+            aTimeStr += 'Z';
+          }
+          aTime = DateTime.parse(aTimeStr);
         } catch (e) {
           aTime = null;
         }
@@ -538,7 +615,11 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
       
       if (bMessages != null && bMessages.isNotEmpty) {
         try {
-          bTime = DateTime.parse(bMessages.last.timestamp);
+          String bTimeStr = bMessages.last.timestamp;
+          if (!bTimeStr.endsWith('Z') && !bTimeStr.contains('+')) {
+            bTimeStr += 'Z';
+          }
+          bTime = DateTime.parse(bTimeStr);
         } catch (e) {
           bTime = null;
         }
@@ -592,13 +673,17 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
     final contact = _contacts[contactId];
     if (contact == null) return;
     
-    // Reset unread count for the selected contact
+    // Reset unread count for the selected contact locally
     setState(() {
+      if (_unreadCounts[contactId] != null && _unreadCounts[contactId]! > 0) {
+        // Only call API if there were actually unread messages
+        api.ApiService.markConversationRead(contactId);
+      }
       _unreadCounts[contactId] = 0;
     });
     
     // Navigate to chat screen
-    Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => _ChatScreen(
@@ -608,14 +693,18 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
           teacherUserId: _currentTeacherUserId ?? '',
           messages: _messages[contactId] ?? [],
           unreadCounts: _unreadCounts,
+          onMessageSent: () {
+            // Trigger rebuild of the contact list when a message is sent
+            if (mounted) setState(() {});
+          },
         ),
       ),
-    ).then((_) {
-      // Reload data when returning from chat screen to refresh unread counts
-      setState(() {
-        // Force UI update
-      });
-    });
+    );
+    
+    // Reload data when returning from chat screen to refresh timestamps and message previews
+    if (mounted) {
+      await _loadData();
+    }
   }
 
   // Initialize realtime chat - now handled in ChatScreen widget
@@ -900,13 +989,6 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
             onPressed: _showCreateGroupDialog,
             tooltip: 'Create Group',
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: () {
-              _loadData();
-            },
-            tooltip: 'Refresh',
-          ),
         ],
       ),
       body: _isLoading
@@ -1079,32 +1161,37 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    contact.type == ContactType.student
-                        ? '${contact.className ?? ''} ${contact.grade ?? ''}'.trim().isEmpty
-                            ? 'Student'
-                            : '${contact.className ?? ''} ${contact.grade ?? ''}'.trim()
-                        : contact.subject ?? 'Teacher',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey[600],
-                    ),
-                  ),
-                  // Show message preview if available
-                  if (lastMessage != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        lastMessage.text,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[500],
-                          fontStyle: FontStyle.italic,
+                  // Show last message if available, otherwise show contact type info
+                  Row(
+                    children: [
+                      if (lastMessage != null && lastMessage.isSent) ...[
+                        Icon(
+                          lastMessage.isRead ? Icons.done_all : Icons.done,
+                          size: 14,
+                          color: lastMessage.isRead ? const Color(0xFF34B7F1) : Colors.grey,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        const SizedBox(width: 4),
+                      ],
+                      Expanded(
+                        child: Text(
+                          lastMessage != null 
+                              ? lastMessage.text
+                              : (contact.type == ContactType.student
+                                  ? '${contact.className ?? ''} ${contact.grade ?? ''}'.trim().isEmpty
+                                      ? 'Student'
+                                      : '${contact.className ?? ''} ${contact.grade ?? ''}'.trim()
+                                  : contact.subject ?? 'Teacher'),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: lastMessage != null ? Colors.grey[700] : Colors.grey[600],
+                            fontWeight: (unreadCount > 0 && lastMessage != null) ? FontWeight.bold : FontWeight.normal,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -1442,19 +1529,26 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
   }
 
   String _formatTime(String timestamp) {
+    if (timestamp.isEmpty) return '';
     try {
-      final dateTime = DateTime.parse(timestamp);
+      // Ensure timestamp is treated as UTC
+      String timeToParse = timestamp;
+      if (!timestamp.endsWith('Z') && !timestamp.contains('+')) {
+        timeToParse += 'Z';
+      }
+      
+      final dateTime = DateTime.parse(timeToParse).toLocal();
       final now = DateTime.now();
       final difference = now.difference(dateTime);
       
       if (difference.inDays == 0) {
-        return DateFormat('hh:mm a').format(dateTime);
+        return DateFormat('h:mm a').format(dateTime);
       } else if (difference.inDays == 1) {
-        return 'Yesterday ${DateFormat('hh:mm a').format(dateTime)}';
+        return 'Yesterday';
       } else if (difference.inDays < 7) {
-        return DateFormat('EEE hh:mm a').format(dateTime);
+        return DateFormat('EEEE').format(dateTime);
       } else {
-        return DateFormat('MMM d, hh:mm a').format(dateTime);
+        return DateFormat('MMM d').format(dateTime);
       }
     } catch (e) {
       return timestamp;
@@ -1493,6 +1587,8 @@ class ChatMessage {
   final String senderId;
   final bool isSent;
   final String timestamp;
+  final bool isRead;
+  final String? attachmentUrl;
 
   ChatMessage({
     required this.id,
@@ -1500,6 +1596,8 @@ class ChatMessage {
     required this.senderId,
     required this.isSent,
     required this.timestamp,
+    this.isRead = false,
+    this.attachmentUrl,
   });
 }
 
@@ -1755,7 +1853,10 @@ class _ChatScreen extends StatefulWidget {
     required this.teacherUserId,
     required this.messages,
     required this.unreadCounts,
+    this.onMessageSent,
   });
+
+  final VoidCallback? onMessageSent;
 
   @override
   State<_ChatScreen> createState() => _ChatScreenState();
@@ -1768,11 +1869,15 @@ class _ChatScreenState extends State<_ChatScreen> {
   RealtimeChatService? _chatService;
   StreamSubscription? _chatSubscription;
   final Set<String> _messageIds = {}; // Track message IDs to prevent duplicates
+  bool _isLoadingHistory = true;
+  File? _selectedFile;
+  String? _selectedFileName;
 
   @override
   void initState() {
     super.initState();
-    _messages = List.from(widget.messages);
+    // Work directly on the list reference to update the parent list
+    _messages = widget.messages; 
     _loadChatHistory();
     _initializeRealtimeChat();
   }
@@ -1799,7 +1904,7 @@ class _ChatScreenState extends State<_ChatScreen> {
     try {
       final messages = await api.ApiService.fetchChatMessages(widget.teacherUsername, widget.contact.username);
       
-      if (messages.isNotEmpty) {
+      if (mounted) {
         setState(() {
           // Clear existing messages and message IDs to prevent duplicates
           _messages.clear();
@@ -1828,13 +1933,20 @@ class _ChatScreenState extends State<_ChatScreen> {
               senderId: senderId,
               isSent: isSent,
               timestamp: msg['created_at'] as String? ?? DateTime.now().toIso8601String(),
+              isRead: msg['is_read'] == true,
+              attachmentUrl: msg['attachment_url']?.toString(),
             );
-          }).toList();
+          }).toList().reversed.toList();
+          
+          _isLoadingHistory = false;
         });
         _scrollToBottom();
       }
     } catch (e) {
       debugPrint('Error loading chat history: $e');
+      if (mounted) {
+        setState(() => _isLoadingHistory = false);
+      }
     }
   }
 
@@ -1965,6 +2077,7 @@ class _ChatScreenState extends State<_ChatScreen> {
                   senderId: senderId,
                   isSent: isSent,
                   timestamp: timestamp,
+                  attachmentUrl: data['attachment_url']?.toString(),
                 ));
               });
               
@@ -1992,17 +2105,77 @@ class _ChatScreenState extends State<_ChatScreen> {
     });
   }
 
+  Future<void> _pickAttachment() async {
+    showModalBottomSheet(
+      context: context,
+      builder: (BuildContext context) {
+        return SafeArea(
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library),
+                title: const Text('Choose from Gallery'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  final ImagePicker picker = ImagePicker();
+                  final XFile? image = await picker.pickImage(source: ImageSource.gallery);
+                  if (image != null) {
+                    setState(() {
+                      _selectedFile = File(image.path);
+                      _selectedFileName = image.name;
+                    });
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt),
+                title: const Text('Take Photo'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  final ImagePicker picker = ImagePicker();
+                  final XFile? image = await picker.pickImage(source: ImageSource.camera);
+                  if (image != null) {
+                    setState(() {
+                      _selectedFile = File(image.path);
+                      _selectedFileName = image.name;
+                    });
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.insert_drive_file),
+                title: const Text('Choose Document'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  FilePickerResult? result = await FilePicker.platform.pickFiles();
+                  if (result != null) {
+                    setState(() {
+                      _selectedFile = File(result.files.single.path!);
+                      _selectedFileName = result.files.single.name;
+                    });
+                  }
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty) return;
+    // Allow sending if there's either text or an attachment
+    if (text.isEmpty && _selectedFile == null) return;
     
-    // Store the text before clearing
-    final messageText = text;
+    final messageText = text.isNotEmpty ? text : '[Attachment]';
     _messageController.clear();
     
     // Optimistically add message to UI with unique temp ID
-    final tempId = 'temp_${DateTime.now().millisecondsSinceEpoch}_${text.hashCode}';
+    final tempId = 'temp_${DateTime.now().millisecondsSinceEpoch}_${messageText.hashCode}';
     final tempTimestamp = DateTime.now().toIso8601String();
+    final localFilePath = _selectedFile?.path;
+    final localFileName = _selectedFileName;
     
     setState(() {
       _messageIds.add(tempId);
@@ -2012,19 +2185,60 @@ class _ChatScreenState extends State<_ChatScreen> {
         senderId: widget.teacherUserId,
         isSent: true,
         timestamp: tempTimestamp,
+        attachmentUrl: localFilePath,
       ));
+      // Notify parent to update last message preview and sort
+      if (widget.onMessageSent != null) widget.onMessageSent!();
+      
+      // Clear selected file after capturing path for optimistic UI
+      _selectedFile = null;
+      _selectedFileName = null;
     });
     
     _scrollToBottom();
     
     try {
-      // Send via WebSocket
-      if (_chatService != null) {
-        _chatService!.sendMessage(
-          sender: widget.teacherName.isNotEmpty ? widget.teacherName : widget.teacherUsername,
-          recipient: widget.contact.name.isNotEmpty ? widget.contact.name : widget.contact.username,
-          message: messageText,
+      if (localFilePath != null) {
+        // Send via REST API for attachments
+        final response = await api.ApiService.sendMessageWithAttachment(
+          recipient: widget.contact.username,
+          messageText: text,
+          filePath: localFilePath,
+          messageType: localFilePath.toLowerCase().endsWith('.jpg') || 
+                       localFilePath.toLowerCase().endsWith('.jpeg') || 
+                       localFilePath.toLowerCase().endsWith('.png') ? 'image' : 'file',
         );
+        
+        if (response != null) {
+          final realId = response['message_id'].toString();
+          // Update temp ID with real ID
+          setState(() {
+            final idx = _messages.indexWhere((m) => m.id == tempId);
+            if (idx != -1) {
+              _messages[idx] = ChatMessage(
+                id: realId,
+                text: response['message_text'] ?? messageText,
+                senderId: widget.teacherUserId,
+                isSent: true,
+                timestamp: response['created_at'] ?? tempTimestamp,
+                attachmentUrl: response['attachment_url'] ?? localFilePath,
+              );
+              _messageIds.remove(tempId);
+              _messageIds.add(realId);
+            }
+          });
+        } else {
+          throw Exception("Failed to upload attachment");
+        }
+      } else {
+        // Send via WebSocket for plain text
+        if (_chatService != null) {
+          _chatService!.sendMessage(
+            sender: widget.teacherUsername,
+            recipient: widget.contact.username,
+            message: messageText,
+          );
+        }
       }
     } catch (e) {
       debugPrint('Error sending message: $e');
@@ -2034,12 +2248,21 @@ class _ChatScreenState extends State<_ChatScreen> {
         _messageIds.remove(tempId);
       });
       _messageController.text = messageText; // Restore text
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to send message: $e')),
+      );
     }
   }
 
   String _formatTime(String timestamp) {
     try {
-      final dateTime = DateTime.parse(timestamp);
+      // Ensure timestamp is treated as UTC
+      String timeToParse = timestamp;
+      if (!timestamp.endsWith('Z') && !timestamp.contains('+')) {
+        timeToParse += 'Z';
+      }
+      
+      final dateTime = DateTime.parse(timeToParse).toLocal();
       final now = DateTime.now();
       final difference = now.difference(dateTime);
       
@@ -2125,40 +2348,44 @@ class _ChatScreenState extends State<_ChatScreen> {
         children: [
           // Messages
           Expanded(
-            child: _messages.isEmpty
-                ? Container(
-                    color: Colors.grey[100],
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.chat_bubble_outline, size: 48, color: Colors.grey[400]),
-                          const SizedBox(height: 16),
-                          Text(
-                            'No messages yet',
-                            style: TextStyle(color: Colors.grey[600], fontSize: 14),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Start the conversation!',
-                            style: TextStyle(color: Colors.grey[500], fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
+            child: _isLoadingHistory
+                ? const Center(
+                    child: CircularProgressIndicator(),
                   )
-                : Container(
-                    color: Colors.grey[100],
-                    child: ListView.builder(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _messages.length,
-                      itemBuilder: (context, index) {
-                        final message = _messages[index];
-                        return _buildMessageBubble(message);
-                      },
-                    ),
-                  ),
+                : _messages.isEmpty
+                    ? Container(
+                        color: Colors.grey[100],
+                        child: Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.chat_bubble_outline, size: 48, color: Colors.grey[400]),
+                              const SizedBox(height: 16),
+                              Text(
+                                'No messages yet',
+                                style: TextStyle(color: Colors.grey[600], fontSize: 14),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Start the conversation!',
+                                style: TextStyle(color: Colors.grey[500], fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : Container(
+                        color: Colors.grey[100],
+                        child: ListView.builder(
+                          controller: _scrollController,
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _messages.length,
+                          itemBuilder: (context, index) {
+                            final message = _messages[index];
+                            return _buildMessageBubble(message);
+                          },
+                        ),
+                      ),
           ),
           // Input area
           Container(
@@ -2175,26 +2402,72 @@ class _ChatScreenState extends State<_ChatScreen> {
             ),
             child: Row(
               children: [
-                Expanded(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.grey[50],
-                      borderRadius: BorderRadius.circular(25),
-                    ),
-                    child: TextField(
-                      controller: _messageController,
-                      decoration: InputDecoration(
-                        hintText: 'Type a message...',
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                        hintStyle: TextStyle(color: Colors.grey[500]),
+                // Attachment button
+                IconButton(
+                  icon: const Icon(Icons.attach_file, color: Color(0xFF667eea)),
+                  onPressed: _pickAttachment,
+                  tooltip: 'Attach file',
+                ),
+                // Show selected file name if any
+                if (_selectedFileName != null) ...[
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.blue[50],
+                        borderRadius: BorderRadius.circular(20),
                       ),
-                      maxLines: null,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _sendMessage(),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.attach_file, size: 16, color: Color(0xFF667eea)),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              _selectedFileName!,
+                              style: const TextStyle(fontSize: 12),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close, size: 16),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            onPressed: () {
+                              setState(() {
+                                _selectedFile = null;
+                                _selectedFileName = null;
+                              });
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                ] else ...[
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.grey[50],
+                        borderRadius: BorderRadius.circular(25),
+                      ),
+                      child: TextField(
+                        controller: _messageController,
+                        decoration: InputDecoration(
+                          hintText: 'Type a message...',
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                          hintStyle: TextStyle(color: Colors.grey[500]),
+                        ),
+                        maxLines: null,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _sendMessage(),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(width: 8),
                 // Send button
                 Container(
@@ -2247,7 +2520,7 @@ class _ChatScreenState extends State<_ChatScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
                 color: message.isSent 
-                    ? const Color(0xFF667eea)
+                    ? const Color(0xFFD9FDD3) // Light green for sender
                     : Colors.white,
                 borderRadius: message.isSent
                     ? const BorderRadius.only(
@@ -2273,31 +2546,82 @@ class _ChatScreenState extends State<_ChatScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    message.text,
-                    style: TextStyle(
-                      color: message.isSent ? Colors.white : Colors.black87,
-                      fontSize: 15,
-                      height: 1.4,
+                  if (message.attachmentUrl != null && message.attachmentUrl!.isNotEmpty) ...[
+                    if (message.attachmentUrl!.toLowerCase().endsWith('.jpg') ||
+                        message.attachmentUrl!.toLowerCase().endsWith('.png') ||
+                        message.attachmentUrl!.toLowerCase().endsWith('.jpeg'))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: message.attachmentUrl!.startsWith('http')
+                              ? Image.network(
+                                  message.attachmentUrl!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      const Icon(Icons.broken_image, size: 50),
+                                )
+                              : Image.file(
+                                  File(message.attachmentUrl!),
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      const Icon(Icons.broken_image, size: 50),
+                                ),
+                        ),
+                      )
+                    else
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.05),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.insert_drive_file, size: 20),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  message.attachmentUrl!.split('/').last,
+                                  style: const TextStyle(fontSize: 13),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                  if (message.text.isNotEmpty)
+                    Text(
+                      message.text,
+                      style: const TextStyle(
+                        color: Colors.black87,
+                        fontSize: 15,
+                        height: 1.4,
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 4),
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
                         _formatTime(message.timestamp),
                         style: TextStyle(
                           fontSize: 11,
-                          color: message.isSent ? Colors.white70 : Colors.grey[600],
+                          color: message.isSent ? Colors.black54 : Colors.grey[600],
                         ),
                       ),
                       if (message.isSent) ...[
                         const SizedBox(width: 4),
-                        const Icon(
-                          Icons.done_all,
+                        Icon(
+                          message.isRead ? Icons.done_all : Icons.done,
                           size: 14,
-                          color: Colors.white70,
+                          color: message.isRead ? const Color(0xFF34B7F1) : Colors.black54,
                         ),
                       ],
                     ],

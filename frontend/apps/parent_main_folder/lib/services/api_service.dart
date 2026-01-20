@@ -66,6 +66,47 @@ class ApiService {
     throw Exception('Failed to fetch chat messages: ${resp.statusCode}');
   }
 
+  /// Fetch list of active conversations with unread counts
+  static Future<List<Map<String, dynamic>>> fetchConversations() async {
+    try {
+      final headers = await _getAuthHeaders();
+      final uri = Uri.parse('${chatMessagesEndpoint}conversations/');
+      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+      
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is List) {
+          return List<Map<String, dynamic>>.from(data);
+        }
+        return [];
+      }
+      return [];
+    } catch (e) {
+      print('Error fetching conversations: $e');
+      return [];
+    }
+  }
+
+  /// Mark all messages in a conversation as read
+  static Future<bool> markConversationRead(String senderId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http.post(
+        Uri.parse('${chatMessagesEndpoint}mark_conversation_read/'),
+        headers: headers,
+        body: jsonEncode({'other_user_id': senderId}),
+      ).timeout(const Duration(seconds: 10));
+      
+      if (resp.statusCode == 200) {
+        return true;
+      }
+      return false;
+    } catch (e) {
+      print('Error marking conversation read: $e');
+      return false;
+    }
+  }
+
   /// Fetch chat messages between two users (sender and recipient usernames)
   /// @deprecated Use fetchChatMessages instead for real-time chat. This is kept for backward compatibility.
   static Future<List<Map<String, dynamic>>> fetchCommunications(String senderUsername, String recipientUsername) async {
@@ -217,6 +258,41 @@ class ApiService {
     } catch (e) {
       print('Exception fetching all awards: $e');
       return [];
+    }
+  }
+  /// Send a message with an optional attachment via REST API
+  static Future<Map<String, dynamic>?> sendMessageWithAttachment({
+    required String recipient,
+    String? messageText,
+    String? filePath,
+    String messageType = 'text',
+  }) async {
+    try {
+      final headers = await _getAuthHeaders();
+      // Remove Content-Type from headers as MultipartRequest will set its own
+      final authHeaders = Map<String, String>.from(headers)..remove('Content-Type');
+      
+      final request = http.MultipartRequest('POST', Uri.parse(chatMessagesEndpoint));
+      request.headers.addAll(authHeaders);
+      
+      request.fields['recipient'] = recipient;
+      if (messageText != null) request.fields['message_text'] = messageText;
+      request.fields['message_type'] = messageType;
+      
+      if (filePath != null) {
+        request.files.add(await http.MultipartFile.fromPath('attachment', filePath));
+      }
+      
+      final streamedResponse = await request.send().timeout(const Duration(seconds: 30));
+      final resp = await http.Response.fromStream(streamedResponse);
+      
+      if (resp.statusCode == 201 || resp.statusCode == 200) {
+        return jsonDecode(resp.body) as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      print('Error sending message with attachment: $e');
+      return null;
     }
   }
 }

@@ -580,7 +580,7 @@ class _SidebarState extends State<Sidebar> {
                     onTap: () => navigateTo('settings'),
                   ),
                   SidebarNavItem(
-                    icon: '🆘',
+                    icon: Icons.contact_support,
                     title: 'Support Requests',
                     isActive: activeSection == 'support_requests',
                     onTap: () => navigateTo('support_requests'),
@@ -596,7 +596,7 @@ class _SidebarState extends State<Sidebar> {
 }
 
 class SidebarNavItem extends StatefulWidget {
-  final String icon;
+  final dynamic icon;
   final String title;
   final bool isActive;
   final VoidCallback onTap;
@@ -656,13 +656,19 @@ class _SidebarNavItemState extends State<SidebarNavItem> {
             ),
             child: Row(
               children: [
-                Text(
-                  widget.icon,
-                  style: TextStyle(
-                    fontSize: 18,
-                    color: widget.isActive ? Colors.white : Colors.black,
-                  ),
-                ),
+                widget.icon is IconData
+                    ? Icon(
+                        widget.icon,
+                        size: 20,
+                        color: widget.isActive ? Colors.white : Colors.black,
+                      )
+                    : Text(
+                        widget.icon,
+                        style: TextStyle(
+                          fontSize: 18,
+                          color: widget.isActive ? Colors.white : Colors.black,
+                        ),
+                      ),
                 const SizedBox(width: 12),
                 Text(
                   widget.title,

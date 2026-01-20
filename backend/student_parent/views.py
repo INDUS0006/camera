@@ -290,7 +290,7 @@ class IsTeacherOrStudentParent(permissions.BasePermission):
         )
 
 
-class ChatMessageViewSet(SchoolFilterMixin, viewsets.ReadOnlyModelViewSet):
+class ChatMessageViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for ChatMessage model - Real-time chat messages (WhatsApp/Telegram-like)"""
     queryset = ChatMessage.objects.all()
     serializer_class = ChatMessageSerializer
@@ -301,8 +301,43 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ReadOnlyModelViewSet):
     ordering_fields = ['created_at']
     ordering = ['-created_at']
     
+    def _get_user_by_identifier(self, identifier):
+        """
+        Helper to find user by username, email, or name (First Last).
+        Mirrors the logic in TeacherStudentChatConsumer.
+        """
+        from main_login.models import User
+        if not identifier:
+            return None
+            
+        # 1. Try username
+        user = User.objects.filter(username=identifier).first()
+        if user: return user
+        
+        # 2. Try email
+        user = User.objects.filter(email=identifier).first()
+        if user: return user
+        
+        # 3. Try Name (First Last)
+        # Handle normalized names with underscores
+        name_parts = identifier.split('_')
+        if len(name_parts) >= 2:
+            first = name_parts[0]
+            last = name_parts[1]
+            user = User.objects.filter(first_name__iexact=first, last_name__iexact=last).first()
+            if user: return user
+            
+        # Handle regular names with spaces
+        if ' ' in identifier:
+            parts = identifier.split(' ', 1)
+            if len(parts) == 2:
+                 user = User.objects.filter(first_name__iexact=parts[0], last_name__iexact=parts[1]).first()
+                 if user: return user
+                 
+        return None
+
     def get_queryset(self):
-        """Filter chat messages by current user, with support for username/email-based filtering"""
+        """Filter chat messages by current user, with support for username/email/name-based filtering"""
         from main_login.models import User
         from django.db.models import Q
         
@@ -311,21 +346,14 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ReadOnlyModelViewSet):
             Q(recipient=self.request.user) | Q(sender=self.request.user)
         ).filter(is_deleted=False)  # Exclude deleted messages
         
-        # Handle sender and recipient filters (expects username or email)
-        # IMPORTANT: Both sender AND recipient must be specified and matched together
-        # to ensure we only get messages between the specific pair
+        # Handle sender and recipient filters
         sender_param = self.request.query_params.get('sender')
         recipient_param = self.request.query_params.get('recipient')
         
         # If both sender and recipient are provided, filter for messages between them
         if sender_param and recipient_param:
-            # Find both users
-            sender_user = User.objects.filter(
-                Q(username=sender_param) | Q(email=sender_param)
-            ).first()
-            recipient_user = User.objects.filter(
-                Q(username=recipient_param) | Q(email=recipient_param)
-            ).first()
+            sender_user = self._get_user_by_identifier(sender_param)
+            recipient_user = self._get_user_by_identifier(recipient_param)
             
             if sender_user and recipient_user:
                 # Filter for messages between these two specific users (in either direction)
@@ -334,28 +362,110 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ReadOnlyModelViewSet):
                     (Q(sender=recipient_user) & Q(recipient=sender_user))
                 )
             else:
-                # If either user not found, return empty queryset
                 queryset = queryset.none()
         elif sender_param:
             # Only sender specified
-            sender_user = User.objects.filter(
-                Q(username=sender_param) | Q(email=sender_param)
-            ).first()
+            sender_user = self._get_user_by_identifier(sender_param)
             if sender_user:
                 queryset = queryset.filter(sender=sender_user)
             else:
                 queryset = queryset.none()
         elif recipient_param:
             # Only recipient specified
-            recipient_user = User.objects.filter(
-                Q(username=recipient_param) | Q(email=recipient_param)
-            ).first()
+            recipient_user = self._get_user_by_identifier(recipient_param)
             if recipient_user:
                 queryset = queryset.filter(recipient=recipient_user)
             else:
                 queryset = queryset.none()
         
         return queryset
+
+    def perform_create(self, serializer):
+        """
+        Create a new chat message and broadcast it to relevant Channels groups.
+        """
+        import os
+        from channels.layers import get_channel_layer
+        from asgiref.sync import async_to_sync
+        from main_login.models import User
+        from django.conf import settings
+        
+        # Determine message type if not provided or if it's text but there's an attachment
+        message_type = self.request.data.get('message_type', 'text')
+        attachment = self.request.FILES.get('attachment')
+        
+        if attachment and message_type == 'text':
+            # Auto-detect type based on extension
+            ext = os.path.splitext(attachment.name)[1].lower()
+            if ext in ['.jpg', '.jpeg', '.png', '.gif', '.webp']:
+                message_type = 'image'
+            elif ext in ['.mp4', '.avi', '.mov', '.mkv']:
+                message_type = 'video'
+            else:
+                message_type = 'file'
+        
+        # Get recipient
+        recipient_id = self.request.data.get('recipient_id')
+        recipient_username = self.request.data.get('recipient')
+        recipient = None
+        
+        if recipient_id:
+            recipient = User.objects.filter(user_id=recipient_id).first()
+        elif recipient_username:
+            recipient = self._get_user_by_identifier(recipient_username)
+            
+        if not recipient:
+            raise ValueError("Recipient not found")
+
+        # Save the message
+        instance = serializer.save(
+            sender=self.request.user,
+            recipient=recipient,
+            message_type=message_type
+        )
+        
+        # Broadcast via Channels
+        try:
+            channel_layer = get_channel_layer()
+            
+            # Determine room_id (sorted usernames - mirrors frontend logic)
+            usernames = sorted([self.request.user.username, recipient.username])
+            room_id = "_".join(usernames)
+            
+            # Simple check for chat type - can be refined if needed
+            chat_type = 'teacher-student'
+            if (self.request.user.role and self.request.user.role.name == 'student_parent' and 
+                recipient.role and recipient.role.name == 'student_parent'):
+                # Student to Student (if ever allowed)
+                chat_type = 'teacher-student' # For now
+            
+            group_name = f'{chat_type}_{room_id}'
+            
+            # Prepare broadcast data
+            sender_name = f"{self.request.user.first_name} {self.request.user.last_name}".strip() or self.request.user.username
+            
+            broadcast_data = {
+                'type': 'chat.message',
+                'sender': sender_name,
+                'sender_username': self.request.user.username,
+                'sender_id': str(self.request.user.user_id),
+                'recipient': recipient.username,
+                'recipient_id': str(recipient.user_id),
+                'message': instance.message_text or f"[{message_type}] {instance.attachment_name}",
+                'message_type': instance.message_type,
+                'message_id': str(instance.message_id),
+                'timestamp': instance.created_at.isoformat(),
+                'attachment_url': self.request.build_absolute_uri(instance.attachment.url) if instance.attachment else None,
+                'attachment_name': instance.attachment_name,
+            }
+            
+            async_to_sync(channel_layer.group_send)(group_name, broadcast_data)
+            
+        except Exception as e:
+            # Don't fail the request if broadcasting fails
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"Failed to broadcast chat message: {str(e)}")
     
     @action(detail=True, methods=['post'])
     def mark_read(self, request, pk=None):
@@ -368,6 +478,120 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ReadOnlyModelViewSet):
             {'error': 'You can only mark your received messages as read'},
             status=status.HTTP_403_FORBIDDEN
         )
+
+    @action(detail=False, methods=['post'], url_path='mark_conversation_read')
+    def mark_conversation_read(self, request):
+        """
+        Mark all messages in a conversation as read.
+        Expects 'other_user_id' in request data.
+        Sets is_read=True and read_at timestamp for all unread messages.
+        """
+        import logging
+        from django.utils import timezone
+        logger = logging.getLogger(__name__)
+        
+        other_user_id = request.data.get('other_user_id')
+        if not other_user_id:
+            return Response(
+                {'error': 'other_user_id is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        try:
+            # Get current user
+            current_user = request.user
+            logger.info(f'Marking conversation as read: {current_user.user_id} with {other_user_id}')
+            
+            # Mark all unread messages from other_user to current_user as read
+            updated_count = ChatMessage.objects.filter(
+                sender_id=other_user_id,
+                recipient=current_user,
+                is_read=False
+            ).update(
+                is_read=True,
+                read_at=timezone.now()
+            )
+            
+            logger.info(f'Successfully marked {updated_count} messages as read in conversation with {other_user_id}')
+            
+            return Response({
+                'status': 'success',
+                'messages_marked_read': updated_count
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as e:
+            logger.error(f'Error marking conversation as read: {str(e)}')
+            return Response(
+                {'error': str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['get'])
+    def conversations(self, request):
+        """
+        Get list of conversations (unique users) with last message and unread count.
+        simulates WhatsApp/Telegram home screen.
+        """
+        user = request.user
+        from django.db.models import Q, Max, Count, F
+        from main_login.serializers import UserSerializer
+        from main_login.models import User
+
+        # get all messages involving the user
+        # We need to find all unique 'other_user' involved in chats
+        sent_to = ChatMessage.objects.filter(sender=user).values_list('recipient', flat=True).distinct()
+        received_from = ChatMessage.objects.filter(recipient=user).values_list('sender', flat=True).distinct()
+        
+        # Combine and unique
+        contact_ids = set(list(sent_to) + list(received_from))
+        
+        conversations = []
+        
+        for contact_id in contact_ids:
+            try:
+                contact = User.objects.get(pk=contact_id)
+            except User.DoesNotExist:
+                continue
+                
+            # Get last message
+            last_msg = ChatMessage.objects.filter(
+                (Q(sender=user) & Q(recipient=contact)) |
+                (Q(sender=contact) & Q(recipient=user))
+            ).filter(is_deleted=False).order_by('-created_at').first()
+            
+            if not last_msg:
+                continue
+                
+            # Get unread count (messages sent BY contact TO user that are unread)
+            unread_count = ChatMessage.objects.filter(
+                sender=contact,
+                recipient=user,
+                is_read=False,
+                is_deleted=False
+            ).count()
+            
+            # Serialize contact (basic info)
+            contact_data = {
+                'id': contact.user_id,
+                'username': contact.username,
+                'first_name': contact.first_name,
+                'last_name': contact.last_name,
+                'email': contact.email,
+                'role': contact.role.name if contact.role else None,
+                # Add profile photo logic if needed
+            }
+            
+            conversations.append({
+                'contact': contact_data,
+                'last_message': ChatMessageSerializer(last_msg).data,
+                'unread_count': unread_count,
+                'timestamp': last_msg.created_at
+            })
+            
+        # Sort by timestamp desc
+        conversations.sort(key=lambda x: x['timestamp'], reverse=True)
+        
+        return Response(conversations)
 
 
 class StudentDashboardViewSet(viewsets.ViewSet):
