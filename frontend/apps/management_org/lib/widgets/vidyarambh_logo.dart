@@ -17,3 +17,4 @@ class VidyarambhLogo extends StatelessWidget {
     );
   }
 }
+

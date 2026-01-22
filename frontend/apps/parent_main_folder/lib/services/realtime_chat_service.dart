@@ -53,7 +53,7 @@ class RealtimeChatService {
       'sender': sender,
       'recipient': recipient,
       'message': message,
-      'timestamp': timestamp ?? DateTime.now().toIso8601String(),
+      'timestamp': timestamp ?? DateTime.now().toUtc().toIso8601String(),
     }));
   }
 
@@ -64,3 +64,4 @@ class RealtimeChatService {
     _chatType = null;
   }
 }
+

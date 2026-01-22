@@ -10,7 +10,7 @@ class ApiService {
       final resp = await http.get(
         Uri.parse('http://127.0.0.1:8000/api/management-admin/student/$studentId/bus-details/'),
         headers: headers,
-      );
+      ).timeout(const Duration(seconds: 30));
       if (resp.statusCode == 200) {
         return jsonDecode(resp.body) as Map<String, dynamic>;
       }
@@ -51,10 +51,17 @@ class ApiService {
 
   /// Fetch chat messages between two users using ChatMessage API (new WhatsApp/Telegram-like chat)
   /// Uses the new ChatMessage model endpoint for real-time chat history
-  static Future<List<Map<String, dynamic>>> fetchChatMessages(String senderUsername, String recipientUsername) async {
-    final uri = Uri.parse('$chatMessagesEndpoint?sender=$senderUsername&recipient=$recipientUsername');
+  static Future<List<Map<String, dynamic>>> fetchChatMessages(String senderUsername, String recipientUsername, {String? otherUserId, String? groupId}) async {
+    String url = '$chatMessagesEndpoint?sender=$senderUsername&recipient=$recipientUsername';
+    if (otherUserId != null) {
+      url += '&other_user_id=$otherUserId';
+    }
+    if (groupId != null) {
+      url += '&group_id=$groupId';
+    }
+    final uri = Uri.parse(url);
     final headers = await _getAuthHeaders();
-    final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
+    final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 30));
     if (resp.statusCode == 200) {
       final data = jsonDecode(resp.body);
       if (data is List) return List<Map<String, dynamic>>.from(data);
@@ -71,7 +78,7 @@ class ApiService {
     try {
       final headers = await _getAuthHeaders();
       final uri = Uri.parse('${chatMessagesEndpoint}conversations/');
-      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 30));
       
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body);
@@ -95,7 +102,7 @@ class ApiService {
         Uri.parse('${chatMessagesEndpoint}mark_conversation_read/'),
         headers: headers,
         body: jsonEncode({'other_user_id': senderId}),
-      ).timeout(const Duration(seconds: 10));
+      ).timeout(const Duration(seconds: 30));
       
       if (resp.statusCode == 200) {
         return true;
@@ -107,12 +114,32 @@ class ApiService {
     }
   }
 
+  /// Mark all messages in a group as read
+  static Future<bool> markGroupRead(String groupId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http.post(
+        Uri.parse('${chatMessagesEndpoint}mark_conversation_read/'),
+        headers: headers,
+        body: jsonEncode({'group_id': groupId}),
+      ).timeout(const Duration(seconds: 30));
+      
+      if (resp.statusCode == 200) {
+        return true;
+      }
+      return false;
+    } catch (e) {
+      print('Error marking group read: $e');
+      return false;
+    }
+  }
+
   /// Fetch chat messages between two users (sender and recipient usernames)
   /// @deprecated Use fetchChatMessages instead for real-time chat. This is kept for backward compatibility.
   static Future<List<Map<String, dynamic>>> fetchCommunications(String senderUsername, String recipientUsername) async {
     final uri = Uri.parse('$communicationsEndpoint?sender=$senderUsername&recipient=$recipientUsername');
     final headers = await _getAuthHeaders();
-    final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
+    final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 30));
     if (resp.statusCode == 200) {
       final data = jsonDecode(resp.body);
       if (data is List) return List<Map<String, dynamic>>.from(data);
@@ -124,27 +151,12 @@ class ApiService {
     throw Exception('Failed to fetch communications: ${resp.statusCode}');
   }
 
-  static Future<List<dynamic>> fetchTeachers() async {
-    final headers = await _getAuthHeaders();
-    final resp = await http
-        .get(Uri.parse(teachersEndpoint), headers: headers)
-        .timeout(const Duration(seconds: 10));
-    if (resp.statusCode == 200) {
-      final data = jsonDecode(resp.body);
-      if (data is List) return data;
-      if (data is Map && data.containsKey('results')) {
-        return data['results'] as List;
-      }
-      return [];
-    }
-    throw Exception('Failed to fetch teachers: ${resp.statusCode}');
-  }
 
   static Future<List<dynamic>> fetchStudents() async {
     final headers = await _getAuthHeaders();
     final resp = await http
         .get(Uri.parse(studentsEndpoint), headers: headers)
-        .timeout(const Duration(seconds: 10));
+        .timeout(const Duration(seconds: 30));
     if (resp.statusCode == 200) {
       final data = jsonDecode(resp.body);
       if (data is List) return data;
@@ -162,7 +174,7 @@ class ApiService {
       final headers = await _getAuthHeaders();
       final resp = await http
           .get(Uri.parse(parentEndpoint), headers: headers)
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 30));
       
       // Log response for debugging
       print('Parent profile API response: status=${resp.statusCode}, body=${resp.body}');
@@ -200,7 +212,7 @@ class ApiService {
       final headers = await _getAuthHeaders();
       final resp = await http
           .get(Uri.parse('$studentsEndpoint$studentId/'), headers: headers)
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 30));
       if (resp.statusCode == 200) {
         return jsonDecode(resp.body) as Map<String, dynamic>;
       }
@@ -216,7 +228,7 @@ class ApiService {
       final headers = await _getAuthHeaders();
       final resp = await http
           .get(Uri.parse('$parentBase/student-profile/'), headers: headers)
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 30));
       
       print('Student profile API response: status=${resp.statusCode}');
       
@@ -244,7 +256,7 @@ class ApiService {
       final headers = await _getAuthHeaders();
       final resp = await http
           .get(Uri.parse('$_base/awards/'), headers: headers)
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 30));
       
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body);
@@ -260,30 +272,129 @@ class ApiService {
       return [];
     }
   }
+  // Fetch chat groups for current user
+  static Future<List<Map<String, dynamic>>> fetchGroups() async {
+    try {
+      final headers = await _getAuthHeaders();
+      final uri = Uri.parse('http://localhost:8000/api/student-parent/chat-groups/');
+      
+      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+      
+      print('Fetch groups status: ${resp.statusCode}');
+      
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        print('Fetch groups decoded data type: ${data.runtimeType}');
+        
+        // Handle paginated response format: {count, next, previous, results: [...]}
+        if (data is Map && data.containsKey('results')) {
+          final results = data['results'];
+          if (results is List) {
+            print('Fetch groups - returning ${results.length} groups from paginated response');
+            return List<Map<String, dynamic>>.from(results);
+          }
+        }
+        
+        // Handle direct list response (fallback)
+        if (data is List) {
+          print('Fetch groups - returning ${data.length} groups from direct list');
+          return List<Map<String, dynamic>>.from(data);
+        }
+        
+        print('Fetch groups - unexpected format, returning empty');
+        return [];
+      }
+      return [];
+    } catch (e) {
+      print('Error fetching groups: $e');
+      return [];
+    }
+  }
+
+  /// Delete a message (soft delete)
+  static Future<bool> deleteMessage(String messageId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final uri = Uri.parse('http://localhost:8000/api/student-parent/chat-messages/$messageId/delete_message/');
+      
+      final resp = await http.post(uri, headers: headers).timeout(const Duration(seconds: 30));
+      return resp.statusCode == 200;
+    } catch (e) {
+      print('Error deleting message: $e');
+      return false;
+    }
+  }
+
+  /// Get detailed group members
+  static Future<Map<String, dynamic>> getGroupMembers(String groupId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final uri = Uri.parse('http://localhost:8000/api/student-parent/chat-groups/$groupId/get_members/');
+      
+      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 30));
+      
+      if (resp.statusCode == 200) {
+        return jsonDecode(resp.body) as Map<String, dynamic>;
+      }
+      return {};
+    } catch (e) {
+      print('Error fetching group members: $e');
+      return {};
+    }
+  }
+
   /// Send a message with an optional attachment via REST API
   static Future<Map<String, dynamic>?> sendMessageWithAttachment({
     required String recipient,
     String? messageText,
     String? filePath,
+    List<int>? fileBytes,
+    String? fileName,
     String messageType = 'text',
+    String? otherUserId,
+    String? groupId,
+    String? repliedTo,
   }) async {
     try {
       final headers = await _getAuthHeaders();
       // Remove Content-Type from headers as MultipartRequest will set its own
       final authHeaders = Map<String, String>.from(headers)..remove('Content-Type');
       
-      final request = http.MultipartRequest('POST', Uri.parse(chatMessagesEndpoint));
+      final uri = Uri.parse('http://localhost:8000/api/student-parent/chat-messages/');
+      final request = http.MultipartRequest('POST', uri);
       request.headers.addAll(authHeaders);
       
-      request.fields['recipient'] = recipient;
+      // Add text fields
+      if (groupId != null) {
+        request.fields['group_id'] = groupId;
+      } else {
+        request.fields['recipient'] = recipient;
+        if (otherUserId != null) {
+          request.fields['recipient_id'] = otherUserId;
+        }
+      }
+      
       if (messageText != null) request.fields['message_text'] = messageText;
       request.fields['message_type'] = messageType;
       
-      if (filePath != null) {
+      if (repliedTo != null) {
+        request.fields['replied_to'] = repliedTo;
+      }
+      
+      // Platform-specific file handling
+      if (fileBytes != null && fileName != null) {
+        // Web platform: use bytes
+        request.files.add(http.MultipartFile.fromBytes(
+          'attachment',
+          fileBytes,
+          filename: fileName,
+        ));
+      } else if (filePath != null) {
+        // Mobile/Desktop platform: use file path
         request.files.add(await http.MultipartFile.fromPath('attachment', filePath));
       }
       
-      final streamedResponse = await request.send().timeout(const Duration(seconds: 30));
+      final streamedResponse = await request.send().timeout(const Duration(seconds: 60));
       final resp = await http.Response.fromStream(streamedResponse);
       
       if (resp.statusCode == 201 || resp.statusCode == 200) {
@@ -295,4 +406,28 @@ class ApiService {
       return null;
     }
   }
+
+  /// Fetch list of teachers
+  static Future<List<dynamic>> fetchTeachers() async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http
+          .get(Uri.parse(teachersEndpoint), headers: headers)
+          .timeout(const Duration(seconds: 30));
+      
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is List) return data;
+        if (data is Map && data.containsKey('results')) {
+          return data['results'] as List;
+        }
+        return [];
+      }
+      return [];
+    } catch (e) {
+      print('Error fetching teachers: $e');
+      return [];
+    }
+  }
 }
+

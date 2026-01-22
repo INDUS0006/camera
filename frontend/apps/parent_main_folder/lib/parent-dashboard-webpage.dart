@@ -3234,3 +3234,4 @@ class _GroupChatScreenState extends State<_GroupChatScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 }
+

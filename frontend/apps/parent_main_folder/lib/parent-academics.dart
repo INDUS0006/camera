@@ -1620,3 +1620,4 @@ class _AcademicsPageState extends State<AcademicsPage> {
     );
   }
 }
+

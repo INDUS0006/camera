@@ -221,6 +221,41 @@ class Communication(models.Model):
         ordering = ['-created_at']
 
 
+class ChatGroup(models.Model):
+    """Group model for group chat functionality"""
+    group_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='created_groups'
+    )
+    members = models.ManyToManyField(
+        User,
+        related_name='chat_groups'
+    )
+    school_id = models.CharField(max_length=100, db_index=True, null=True, blank=True)
+    school_name = models.CharField(max_length=255, null=True, blank=True)
+    
+    # Optional filtering fields
+    class_name = models.CharField(max_length=50, blank=True, null=True)
+    grade = models.CharField(max_length=50, blank=True, null=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = 'chat_groups'
+        verbose_name = 'Chat Group'
+        verbose_name_plural = 'Chat Groups'
+        ordering = ['-created_at']
+
+
 class ChatMessage(models.Model):
     """Chat message model for real-time messaging with support for text, images, and files"""
     
@@ -242,7 +277,35 @@ class ChatMessage(models.Model):
         User,
         on_delete=models.CASCADE,
         related_name='received_chat_messages',
-        help_text='User who receives the message'
+        null=True,
+        blank=True,
+        help_text='User who receives the message (null for group messages)'
+    )
+    group = models.ForeignKey(
+        ChatGroup,
+        on_delete=models.CASCADE,
+        related_name='messages',
+        null=True,
+        blank=True,
+        help_text='Group that receives the message (null for 1-to-1 messages)'
+    )
+    
+    # Descriptive label for database visibility
+    conversation_label = models.CharField(
+        max_length=500,
+        blank=True,
+        null=True,
+        help_text='Human-readable label showing who is chatting (e.g., "Hari (Class 5-B) ↔ Sushil (Class 6-A)" or "Group: Study Group")'
+    )
+    
+    # Reply functionality
+    replied_to = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='replies',
+        help_text='Message this is replying to (null if not a reply)'
     )
     school_id = models.CharField(
         max_length=100, 
@@ -333,32 +396,71 @@ class ChatMessage(models.Model):
         if self.message_type in ['image', 'file', 'video'] and not self.attachment:
             raise ValidationError(f'{self.message_type.capitalize()} messages must have an attachment')
         
-        # Get school_id for both sender and recipient
-        sender_school_id = get_user_school_id(self.sender)
-        recipient_school_id = get_user_school_id(self.recipient)
+        # Validate destination
+        if not self.recipient and not self.group:
+            raise ValidationError('Message must have either a recipient or a group')
         
-        # Validate that sender and recipient have matching school_id
-        if sender_school_id and recipient_school_id:
-            if sender_school_id != recipient_school_id:
-                raise ValidationError(
-                    f'Cannot send message: Sender and recipient must belong to the same school. '
-                    f'Sender school: {sender_school_id}, Recipient school: {recipient_school_id}'
-                )
-            self.school_id = sender_school_id
-            # Get school name
-            school = get_user_school(self.sender)
-            if school:
-                self.school_name = school.school_name
-        elif sender_school_id:
-            self.school_id = sender_school_id
-            school = get_user_school(self.sender)
-            if school:
-                self.school_name = school.school_name
-        elif recipient_school_id:
-            self.school_id = recipient_school_id
-            school = get_user_school(self.recipient)
-            if school:
-                self.school_name = school.school_name
+        # Get school_id from sender
+        sender_school_id = get_user_school_id(self.sender)
+        
+        # If group message, use group's school_id
+        if self.group:
+            if self.group.school_id:
+                self.school_id = self.group.school_id
+            else:
+                self.school_id = sender_school_id
+        # If 1-to-1 message, validate matching school_id
+        elif self.recipient:
+            recipient_school_id = get_user_school_id(self.recipient)
+            if sender_school_id and recipient_school_id:
+                if sender_school_id != recipient_school_id:
+                    raise ValidationError(
+                        f'Cannot send message: Sender and recipient must belong to the same school. '
+                        f'Sender school: {sender_school_id}, Recipient school: {recipient_school_id}'
+                    )
+                self.school_id = sender_school_id
+            elif sender_school_id:
+                self.school_id = sender_school_id
+            elif recipient_school_id:
+                self.school_id = recipient_school_id
+        
+        # Get school name
+        school = get_user_school(self.sender)
+        if school:
+            self.school_name = school.school_name
+        
+        # Auto-populate conversation_label for database visibility
+        if self.group:
+            # Group message
+            self.conversation_label = f"Group: {self.group.name}"
+        elif self.recipient:
+            # 1-to-1 message - get participant details
+            sender_name = f"{self.sender.first_name} {self.sender.last_name}".strip() or self.sender.username
+            recipient_name = f"{self.recipient.first_name} {self.recipient.last_name}".strip() or self.recipient.username
+            
+            # Try to get class and section info
+            sender_class_info = ""
+            recipient_class_info = ""
+            
+            try:
+                # Check if sender is a student
+                from management_admin.models import Student
+                student = Student.objects.filter(user=self.sender).first()
+                if student and student.class_obj:
+                    sender_class_info = f" ({student.class_obj.name}-{student.class_obj.section})"
+            except:
+                pass
+            
+            try:
+                # Check if recipient is a student
+                from management_admin.models import Student
+                student = Student.objects.filter(user=self.recipient).first()
+                if student and student.class_obj:
+                    recipient_class_info = f" ({student.class_obj.name}-{student.class_obj.section})"
+            except:
+                pass
+            
+            self.conversation_label = f"{sender_name}{sender_class_info} ↔ {recipient_name}{recipient_class_info}"
         
         # Auto-populate attachment metadata if attachment is provided
         if self.attachment:

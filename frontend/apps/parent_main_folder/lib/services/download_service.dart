@@ -5,3 +5,4 @@ class DownloadService {
     await performDownload(url, fileName);
   }
 }
+

@@ -810,3 +810,4 @@ class _SchoolGalleryPageState extends State<SchoolGalleryPage> {
     );
   }
 }
+

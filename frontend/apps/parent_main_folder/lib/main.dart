@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math; // Used for random data generation
 import 'package:intl/intl.dart' as intl;
 import 'package:main_login/main.dart' as main_login;
@@ -22,6 +25,12 @@ import 'services/realtime_chat_service.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:io';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:dio/dio.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:image_gallery_saver/image_gallery_saver.dart';
+import 'Student_Communication.dart';
+
 
 
 // -------------------------------------------------------------------------
@@ -1956,10 +1965,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // WhatsApp-like chat dialog
   void _showChatDialog(BuildContext context) {
-    // Open chat as a full-screen route instead of a dialog
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (context) => _WhatsAppChatScreen()));
+    // Open Student Communication screen
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (context) => const StudentCommunicationScreen())
+    );
   }
 }
 
@@ -2551,6 +2560,7 @@ class _WhatsAppChatDialogState extends State<_WhatsAppChatDialog>
     });
     _loadParentSchoolId();
     _loadTeachers();
+    _loadGroups();
     _initializeGlobalChatListener();
   }
   
@@ -2582,9 +2592,14 @@ class _WhatsAppChatDialogState extends State<_WhatsAppChatDialog>
       
       // Connect to a general room to listen for all messages
       // We'll filter messages by recipient in the listener
+      // Connect to personal user channel for all updates (Groups & Direct)
       _globalChatService = RealtimeChatService(baseWsUrl: 'ws://localhost:8000');
-      // Use a general room ID - we'll filter by recipient in the listener
-      await _globalChatService!.connect(roomId: 'student_${studentName.toLowerCase().replaceAll(' ', '_')}', chatType: 'teacher-student');
+      
+      // Use user_{id} format which matches backend consumer
+      final userId = parentData['user_id']?.toString() ?? parentData['id']?.toString();
+      if (userId == null) return;
+      
+      await _globalChatService!.connect(roomId: userId, chatType: 'user');
       
       _globalChatSubscription = _globalChatService!.stream?.listen((event) {
         try {
@@ -2609,7 +2624,38 @@ class _WhatsAppChatDialogState extends State<_WhatsAppChatDialog>
                                    senderUsername != studentName &&
                                    sender.toLowerCase().replaceAll(' ', '_') != studentName.toLowerCase().replaceAll(' ', '_');
               
-              if (isForThisStudent && isFromTeacher) {
+              // Check for group message
+              final groupId = data['group_id']?.toString();
+              
+              if (groupId != null) {
+                // Handle Group Message
+                int groupIndex = -1;
+                for (int i = 0; i < _groups.length; i++) {
+                  if (_groups[i]['id'] == groupId) {
+                    groupIndex = i;
+                    break;
+                  }
+                }
+                
+                if (groupIndex != -1) {
+                  // Update existing group
+                  if (mounted) {
+                    setState(() {
+                      final group = _groups.removeAt(groupIndex);
+                      group['lastMessage'] = data['message'] ?? data['message_text'] ?? 'New message';
+                      group['time'] = _formatConversationTime(DateTime.now().toIso8601String());
+                      group['unread'] = (group['unread'] ?? 0) + 1;
+                      group['raw_time'] = DateTime.now().millisecondsSinceEpoch; // For sorting
+                       _groups.insert(0, group); // Move to top
+                    });
+                  }
+                } else {
+                  // New group discovered (student added to group)
+                  _loadGroups();
+                }
+                
+              } else if (isForThisStudent && isFromTeacher) {
+                // Handle 1-on-1 Message
                 // Find the teacher in our list and increment unread count
                 // Try to match by name first, then by username
                 String? matchedTeacherName;
@@ -2644,7 +2690,7 @@ class _WhatsAppChatDialogState extends State<_WhatsAppChatDialog>
                 
                 if (finalTeacherName.isNotEmpty && finalTeacherName != 'Unknown') {
                   final messageText = data['message']?.toString() ?? '';
-                  final timestamp = data['timestamp']?.toString() ?? DateTime.now().toIso8601String();
+                  final timestamp = data['timestamp']?.toString() ?? DateTime.now().toUtc().toIso8601String();
                   final messageId = data['message_id']?.toString() ?? '';
                   
                   setState(() {
@@ -2793,6 +2839,8 @@ class _WhatsAppChatDialogState extends State<_WhatsAppChatDialog>
         final last = (user['last_name'] as String? ?? '').trim();
         final fullName = ('$first $last').trim();
         final designation = t['designation'] as String? ?? '';
+        final userId = user['user_id']?.toString() ?? '';
+        
         return {
           'name': fullName.isNotEmpty ? fullName : 'Teacher',
           'subject': designation,
@@ -2801,25 +2849,145 @@ class _WhatsAppChatDialogState extends State<_WhatsAppChatDialog>
           'lastMessage': '',
           'time': '',
           'avatar': _buildInitials(fullName.isNotEmpty ? fullName : 'T'),
+          'user_id': userId, // Store user_id for conversation matching
         };
       }).toList();
+      
+      // Fetch conversations to populate last messages and unread counts
+      debugPrint('Fetching conversations for parent...');
+      try {
+        final conversations = await api.ApiService.fetchConversations();
+        debugPrint('Fetched ${conversations.length} active conversations for parent');
+        
+        for (var conv in conversations) {
+          try {
+            debugPrint('Processing conversation: ${conv.toString()}');
+            final contactData = conv['contact'] as Map<String, dynamic>?;
+            if (contactData == null) {
+              debugPrint('WARNING: contact data is null in conversation');
+              continue;
+            }
+            
+            final lastMsgData = conv['last_message'] as Map<String, dynamic>?;
+            final unreadCount = conv['unread_count'] as int? ?? 0;
+            
+            // Try multiple possible ID fields from backend
+            final contactUserId = contactData['id']?.toString().trim() ?? 
+                                 contactData['user_id']?.toString().trim() ?? '';
+            
+            debugPrint('Conversation contact - userId: $contactUserId');
+            
+            if (contactUserId.isEmpty) {
+              debugPrint('WARNING: userId is empty for contact: ${contactData.toString()}');
+              continue;
+            }
+            
+            // Find matching teacher by user_id
+            final teacherIndex = mapped.indexWhere((t) => t['user_id'] == contactUserId);
+            
+            if (teacherIndex != -1) {
+              // Update existing teacher with conversation data
+              if (lastMsgData != null) {
+                final lastMsgText = lastMsgData['message_text']?.toString() ?? 
+                                   (lastMsgData['attachment'] != null ? '📎 Attachment' : 
+                                    (lastMsgData['message'] != null ? lastMsgData['message'].toString() : ''));
+                final timestamp = lastMsgData['created_at']?.toString() ?? '';
+                
+                mapped[teacherIndex]['lastMessage'] = lastMsgText;
+                mapped[teacherIndex]['time'] = _formatConversationTime(timestamp);
+                mapped[teacherIndex]['unread'] = unreadCount;
+                
+                debugPrint('Updated teacher ${mapped[teacherIndex]['name']} with last message: $lastMsgText');
+              }
+            } else {
+              // Contact might be a teacher not in the list, add them
+              final username = contactData['username'] as String? ?? '';
+              final firstName = contactData['first_name'] as String? ?? '';
+              final lastName = contactData['last_name'] as String? ?? '';
+              final name = '$firstName $lastName'.trim();
+              final role = contactData['role'] as String? ?? '';
+              
+              if (lastMsgData != null) {
+                final lastMsgText = lastMsgData['message_text']?.toString() ?? 
+                                   (lastMsgData['attachment'] != null ? '📎 Attachment' : 
+                                    (lastMsgData['message'] != null ? lastMsgData['message'].toString() : ''));
+                final timestamp = lastMsgData['created_at']?.toString() ?? '';
+                
+                mapped.add({
+                  'name': name.isNotEmpty ? name : username,
+                  'subject': role,
+                  'online': false,
+                  'unread': unreadCount,
+                  'lastMessage': lastMsgText,
+                  'time': _formatConversationTime(timestamp),
+                  'avatar': _buildInitials(name.isNotEmpty ? name : username),
+                  'user_id': contactUserId,
+                });
+                
+                debugPrint('Added new contact from conversation: ${name} ($contactUserId)');
+              }
+            }
+          } catch (e) {
+            debugPrint('Error processing conversation item: $e');
+          }
+        }
+        debugPrint('Finished processing conversations. Total teachers: ${mapped.length}');
+      } catch (e) {
+        debugPrint('Error fetching conversations: $e');
+      }
+      
       setState(() {
         _teachers = mapped;
-        _groups = [
-          {
-            'name': 'All Teachers',
-            'members': _teachers.length,
-            'unread': 0,
-            'lastMessage': '',
-            'time': '',
-            'avatar': '👥',
-          },
-        ];
+        // Groups will be loaded from API instead of hardcoded
       });
     } catch (e) {
       debugPrint('Failed to load teachers: $e');
     } finally {
       if (mounted) setState(() => _loadingTeachers = false);
+    }
+  }
+  
+  Future<void> _loadGroups() async {
+    try {
+      final groups = await api.ApiService.fetchGroups();
+      if (mounted) {
+        setState(() {
+          _groups = groups.map<Map<String, dynamic>>((g) {
+            return {
+              'id': g['id']?.toString() ?? '',
+              'name': g['name']?.toString() ?? 'Group',
+              'lastMessage': g['last_message']?.toString() ?? '',
+              'time': _formatConversationTime(g['created_at']?.toString() ?? ''),
+              'raw_time': DateTime.parse(g['created_at']?.toString() ?? DateTime.now().toIso8601String()).millisecondsSinceEpoch,
+              'unread': 0,
+              'avatar': '👥',
+            };
+          }).toList();
+        });
+      }
+    } catch (e) {
+      debugPrint('Failed to load groups: $e');
+    }
+  }
+  
+  String _formatConversationTime(String timestamp) {
+    if (timestamp.isEmpty) return '';
+    try {
+      final dt = DateTime.parse(timestamp);
+      final now = DateTime.now();
+      final diff = now.difference(dt);
+      
+      if (diff.inDays == 0) {
+        return intl.DateFormat('HH:mm').format(dt);
+      } else if (diff.inDays == 1) {
+        return 'Yesterday';
+      } else if (diff.inDays < 7) {
+        return intl.DateFormat('EEE').format(dt);
+      } else {
+        return intl.DateFormat('dd/MM/yy').format(dt);
+      }
+    } catch (e) {
+      return '';
     }
   }
 
@@ -3151,8 +3319,9 @@ class _WhatsAppChatDialogState extends State<_WhatsAppChatDialog>
     Navigator.of(context).pop();
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => _TeacherChatScreen(
-          teacher: teacher,
+        builder: (context) => _UnifiedChatScreen(
+          contact: teacher,
+          isGroup: false,
           onUnreadCountUpdate: (name, count) {
             setState(() {
               _unreadCounts[name] = count;
@@ -3193,8 +3362,25 @@ class _WhatsAppChatDialogState extends State<_WhatsAppChatDialog>
     // Close the parent dialog, then open the group chat as a full-screen route
     Navigator.of(context).pop();
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (context) => _GroupChatScreen(group: group)),
-    );
+      MaterialPageRoute(
+        builder: (context) => _UnifiedChatScreen(
+          contact: group,
+          isGroup: true,
+          onLastMessageUpdate: (name, lastMsg, timestamp, isSentByMe, isRead) {
+            setState(() {
+              final groupIndex = _groups.indexWhere((g) => g['name'] == name);
+              if (groupIndex != -1) {
+                _groups[groupIndex]['lastMessage'] = lastMsg;
+                _groups[groupIndex]['raw_timestamp'] = timestamp;
+                _groups[groupIndex]['time'] = formatChatTime(timestamp);
+              }
+            });
+          },
+        )
+      ),
+    ).then((_) {
+       if (mounted) _loadGroups();
+    });
   }
 
   void _showNewChatDialog(BuildContext context) {
@@ -3270,6 +3456,7 @@ class _WhatsAppChatScreenState extends State<_WhatsAppChatScreen>
     _tabController = TabController(length: 2, vsync: this);
     _loadParentSchoolId();
     _loadTeachers();
+    _loadGroups();
   }
 
   @override
@@ -3365,64 +3552,59 @@ class _WhatsAppChatScreenState extends State<_WhatsAppChatScreen>
              final sender = data['sender']?.toString() ?? '';
              final senderUsername = data['sender_username']?.toString() ?? sender;
              final messageText = data['message']?.toString() ?? '';
-             final timestamp = data['timestamp']?.toString() ?? DateTime.now().toIso8601String();
+             final timestamp = data['timestamp']?.toString() ?? DateTime.now().toUtc().toIso8601String();
+             final groupId = data['group_id']?.toString();
+             final groupName = data['group_name']?.toString();
              
              if (messageText.isEmpty) return;
              
-             // Update list if message is from a teacher
-             // Find matching teacher in _teachers list
+             // 1. Check for group message
+             if (groupId != null) {
+               if (mounted) {
+                 setState(() {
+                   final targetName = groupName ?? groupId;
+                   _unreadCounts[targetName] = (_unreadCounts[targetName] ?? 0) + 1;
+                   final gIndex = _groups.indexWhere((g) => g['id'] == groupId || g['name'] == groupName);
+                   if (gIndex != -1) {
+                     _groups[gIndex]['unread'] = _unreadCounts[targetName];
+                     _groups[gIndex]['lastMessage'] = messageText;
+                     _groups[gIndex]['raw_timestamp'] = timestamp;
+                     _groups[gIndex]['time'] = formatChatTime(timestamp);
+                   }
+                 });
+               }
+               return;
+             }
+
+             // 2. Individual message update
              int index = -1;
              for (int i = 0; i < _teachers.length; i++) {
                final t = _teachers[i];
-               final tName = t['name'].toString();
                final tUsername = t['user']?['username']?.toString() ?? '';
-               
-               // Match by username or name
-               if (senderUsername == tUsername || sender == tName || sender.contains(tName)) {
+               final tName = t['name']?.toString() ?? '';
+               if (senderUsername == tUsername || sender == tName) {
                  index = i;
                  break;
                }
              }
              
-             // If found, update. If not found, maybe re-fetch or ignore?
-             // For now, only update if found to avoid complexity
-             if (index != -1) {
-                setState(() {
-                  final teacher = _teachers[index];
-                  teacher['lastMessage'] = messageText;
-                  teacher['unread'] = (teacher['unread'] ?? 0) + 1;
-                  teacher['isLastMessageRead'] = false;
-                  teacher['isLastMessageSentByMe'] = (data['sender_id']?.toString() ?? data['sender']?.toString()) == _currentUserId;
-                  
-                  // Update timestamp/time
-                  try {
-                    String timeToParse = timestamp;
-                    if (!timestamp.endsWith('Z') && !timestamp.contains('+')) {
-                      timeToParse += 'Z';
-                    }
-                    final dt = DateTime.parse(timeToParse).toLocal();
-                    final now = DateTime.now();
-                    final diff = now.difference(dt);
-                    String timeStr;
-                    if (diff.inDays == 0) {
-                      timeStr = intl.DateFormat('h:mm a').format(dt);
-                    } else if (diff.inDays == 1) {
-                      timeStr = 'Yesterday';
-                    } else {
-                      timeStr = "${dt.day}/${dt.month}";
-                    }
-                    teacher['time'] = timeStr;
-                    teacher['raw_timestamp'] = timestamp;
-                  } catch (_) {}
-                  
-                  // Re-sort
-                   _teachers.sort((a, b) {
-                    final tA = a['raw_timestamp'] as String? ?? '';
-                    final tB = b['raw_timestamp'] as String? ?? '';
-                    if (tA.isNotEmpty && tB.isNotEmpty) return tB.compareTo(tA);
-                    return (a['name'] as String).compareTo(b['name'] as String);
-                  });
-                });
+             if (index != -1 && mounted) {
+               setState(() {
+                 final teacher = _teachers[index];
+                 teacher['lastMessage'] = messageText;
+                 teacher['unread'] = (teacher['unread'] ?? 0) + 1;
+                 teacher['isLastMessageRead'] = false;
+                 teacher['isLastMessageSentByMe'] = (data['sender_id']?.toString() ?? data['sender']?.toString()) == _currentUserId;
+                 teacher['time'] = formatChatTime(timestamp);
+                 teacher['raw_timestamp'] = timestamp;
+                 
+                 _teachers.sort((a, b) {
+                   final tA = a['raw_timestamp'] as String? ?? '';
+                   final tB = b['raw_timestamp'] as String? ?? '';
+                   if (tA.isNotEmpty && tB.isNotEmpty) return tB.compareTo(tA);
+                   return (a['name'] as String).compareTo(b['name'] as String);
+                 });
+               });
              }
            }
          } catch (e) {
@@ -3554,20 +3736,8 @@ class _WhatsAppChatScreenState extends State<_WhatsAppChatScreen>
              if (timestamp.isNotEmpty) {
                try {
                  String timeToParse = timestamp;
-                 if (!timestamp.endsWith('Z') && !timestamp.contains('+')) {
-                   timeToParse += 'Z';
-                 }
-                 final dt = DateTime.parse(timeToParse).toLocal();
-                 final now = DateTime.now();
-                 final diff = now.difference(dt);
-                 String timeStr;
-                 if (diff.inDays == 0) {
-                   timeStr = intl.DateFormat('h:mm a').format(dt);
-                 } else if (diff.inDays == 1) {
-                   timeStr = 'Yesterday';
-                 } else {
-                   timeStr = "${dt.day}/${dt.month}";
-                 }
+                 
+                 final timeStr = formatChatTime(timestamp);
                  contactMap[displayName]!['time'] = timeStr;
                  contactMap[displayName]!['raw_timestamp'] = timestamp;
                } catch (e) {
@@ -3600,25 +3770,49 @@ class _WhatsAppChatScreenState extends State<_WhatsAppChatScreen>
         }
       });
       
-      setState(() {
-        _teachers = finalList;
-        _groups = [
-          {
-            'name': 'All Teachers',
-            'members': _teachers.length,
-            'unread': 0,
-            'lastMessage': '',
-            'time': '',
-            'avatar': '👥',
-          },
-        ];
-      });
+      if (mounted) {
+        setState(() {
+          _teachers = finalList;
+          // Groups will be loaded from API instead of hardcoded
+        });
+      }
     } catch (e) {
       debugPrint('Failed to load teachers/conversations: $e');
     } finally {
       if (mounted) setState(() => _loadingTeachers = false);
     }
   }
+
+  Future<void> _loadGroups() async {
+    try {
+      final groupsData = await api.ApiService.fetchGroups();
+      final List<Map<String, dynamic>> processedGroups = [];
+      
+      for (var g in groupsData) {
+        final groupId = g['group_id']?.toString() ?? '';
+        final groupName = g['name']?.toString() ?? 'Unnamed Group';
+        
+        processedGroups.add({
+          'id': groupId,
+          'name': groupName,
+          'avatar': '👥',
+          'members': (g['members'] as List?)?.length ?? 0,
+          'unread': _unreadCounts[groupName] ?? 0,
+          'lastMessage': '',
+          'time': '',
+        });
+      }
+      
+      if (mounted) {
+        setState(() {
+          _groups = processedGroups;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading groups: $e');
+    }
+  }
+
 
   List<Map<String, dynamic>> get _filteredTeachers {
     if (_loadingTeachers) return [];
@@ -3929,8 +4123,9 @@ class _WhatsAppChatScreenState extends State<_WhatsAppChatScreen>
     
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => _TeacherChatScreen(
-          teacher: teacher,
+        builder: (context) => _UnifiedChatScreen(
+          contact: teacher,
+          isGroup: false,
           onUnreadCountUpdate: (name, count) {
             setState(() {
               _unreadCounts[name] = count;
@@ -3951,20 +4146,8 @@ class _WhatsAppChatScreenState extends State<_WhatsAppChatScreen>
                 // Update formatted time
                 try {
                   String timeToParse = timestamp;
-                  if (!timestamp.endsWith('Z') && !timestamp.contains('+')) {
-                    timeToParse += 'Z';
-                  }
-                  final dt = DateTime.parse(timeToParse).toLocal();
-                  final now = DateTime.now();
-                  final diff = now.difference(dt);
-                  String timeStr;
-                  if (diff.inDays == 0) {
-                    timeStr = intl.DateFormat('h:mm a').format(dt);
-                  } else if (diff.inDays == 1) {
-                    timeStr = 'Yesterday';
-                  } else {
-                    timeStr = "${dt.day}/${dt.month}";
-                  }
+                  
+                  final timeStr = formatChatTime(timestamp);
                   _teachers[teacherIndex]['time'] = timeStr;
                 } catch (_) {}
               }
@@ -3976,14 +4159,32 @@ class _WhatsAppChatScreenState extends State<_WhatsAppChatScreen>
       // Reload teacher list when returning from chat to refresh timestamps and message previews
       if (mounted) {
         await _loadTeachers();
+        await _loadGroups();
       }
     });
   }
 
   void _openGroup(BuildContext context, Map<String, dynamic> group) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (context) => _GroupChatScreen(group: group)),
-    );
+      MaterialPageRoute(
+        builder: (context) => _UnifiedChatScreen(
+          contact: group,
+          isGroup: true,
+          onLastMessageUpdate: (name, lastMsg, timestamp, isSentByMe, isRead) {
+            setState(() {
+              final groupIndex = _groups.indexWhere((g) => g['name'] == name);
+              if (groupIndex != -1) {
+                _groups[groupIndex]['lastMessage'] = lastMsg;
+                _groups[groupIndex]['raw_timestamp'] = timestamp;
+                _groups[groupIndex]['time'] = formatChatTime(timestamp);
+              }
+            });
+          },
+        )
+      ),
+    ).then((_) {
+      if (mounted) _loadGroups();
+    });
   }
 
   void _showNewChatDialog(BuildContext context) {
@@ -4032,22 +4233,28 @@ class _WhatsAppChatScreenState extends State<_WhatsAppChatScreen>
 // Teacher Chat Screen
 // -------------------------------------------------------------------------
 
-class _TeacherChatScreen extends StatefulWidget {
-  final Map<String, dynamic> teacher;
-  final Function(String teacherName, int count)? onUnreadCountUpdate;
-  final Function(String teacherName, String lastMessage, String timestamp, bool isSentByMe, bool isRead)? onLastMessageUpdate;
-  const _TeacherChatScreen({
-    required this.teacher,
+class _UnifiedChatScreen extends StatefulWidget {
+  final Map<String, dynamic> contact;
+  final bool isGroup;
+  final List<Map<String, dynamic>> initialMessages;
+  final Function(String name, int count)? onUnreadCountUpdate;
+  final Function(String name, String lastMessage, String timestamp, bool isSentByMe, bool isRead)? onLastMessageUpdate;
+  const _UnifiedChatScreen({
+    required this.contact,
+    this.isGroup = false,
+    this.initialMessages = const [],
     this.onUnreadCountUpdate,
     this.onLastMessageUpdate,
   });
 
   @override
-  State<_TeacherChatScreen> createState() => _TeacherChatScreenState();
+  State<_UnifiedChatScreen> createState() => _UnifiedChatScreenState();
 }
 
-class _TeacherChatScreenState extends State<_TeacherChatScreen> {
+class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
   final TextEditingController _messageController = TextEditingController();
+  bool _isRemovedFromGroup = false;
+  String? _groupRemovalMessage;
   final ScrollController _scrollController = ScrollController();
   List<Map<String, dynamic>> _messages = [];
   bool _isLoadingMessages = true;
@@ -4064,8 +4271,8 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
   final Set<String> _messageIds = {}; // Track message IDs to prevent duplicates
   
   // Attachment support
-  File? _selectedFile;
-  String? _selectedFileName;
+  List<File> _selectedFiles = [];
+  List<String> _selectedFileNames = [];
 
   // Parent and student info
   String? _parentEmail;
@@ -4085,12 +4292,16 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
   @override
   void initState() {
     super.initState();
+    // Use initial messages if provided
+    _messages = List<Map<String, dynamic>>.from(widget.initialMessages);
+    _isLoadingMessages = _messages.isEmpty;
+    
     _messageController.addListener(_updateTextFieldState);
     // Reset unread count when opening chat - defer to after build
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final teacherName = widget.teacher['name'] as String? ?? '';
-      if (teacherName.isNotEmpty && widget.onUnreadCountUpdate != null) {
-        widget.onUnreadCountUpdate!(teacherName, 0);
+      final contactName = widget.contact['name'] as String? ?? '';
+      if (contactName.isNotEmpty && widget.onUnreadCountUpdate != null) {
+        widget.onUnreadCountUpdate!(contactName, 0);
       }
     });
     _initializeChat();
@@ -4136,12 +4347,14 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
               title: const Text('Choose from Gallery'),
               onTap: () async {
                 Navigator.pop(context);
-                final XFile? image = await picker.pickImage(source: ImageSource.gallery);
-                if (image != null) {
+                final List<XFile> images = await picker.pickMultiImage();
+                if (images.isNotEmpty) {
                   setState(() {
-                    _selectedFile = File(image.path);
-                    _selectedFileName = image.name;
-                    _isTextFieldEmpty = false; // Enable send button
+                    for (var image in images) {
+                      _selectedFiles.add(File(image.path));
+                      _selectedFileNames.add(image.name);
+                    }
+                    _isTextFieldEmpty = false;
                   });
                 }
               },
@@ -4151,14 +4364,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
               title: const Text('Take Photo'),
               onTap: () async {
                 Navigator.pop(context);
-                final XFile? photo = await picker.pickImage(source: ImageSource.camera);
-                if (photo != null) {
-                  setState(() {
-                    _selectedFile = File(photo.path);
-                    _selectedFileName = photo.name;
-                    _isTextFieldEmpty = false; // Enable send button
-                  });
-                }
+                _openCamera();
               },
             ),
             ListTile(
@@ -4166,12 +4372,16 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
               title: const Text('Choose Document'),
               onTap: () async {
                 Navigator.pop(context);
-                FilePickerResult? result = await FilePicker.platform.pickFiles();
+                FilePickerResult? result = await FilePicker.platform.pickFiles(allowMultiple: true);
                 if (result != null) {
                   setState(() {
-                    _selectedFile = File(result.files.single.path!);
-                    _selectedFileName = result.files.single.name;
-                    _isTextFieldEmpty = false; // Enable send button
+                    for (var file in result.files) {
+                      if (file.path != null) {
+                        _selectedFiles.add(File(file.path!));
+                        _selectedFileNames.add(file.name);
+                      }
+                    }
+                    _isTextFieldEmpty = false;
                   });
                 }
               },
@@ -4183,16 +4393,65 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
     );
   }
 
-  void _removeAttachment() {
+  Future<void> _openCamera() async {
+    final ImagePicker picker = ImagePicker();
+    final XFile? image = await picker.pickImage(source: ImageSource.camera);
+    if (image != null) {
+      if (!mounted) return;
+      
+      final bool? shouldSend = await showDialog<bool>(
+        context: context,
+        builder: (context) => Dialog.fullscreen(
+          child: Container(
+            color: Colors.black,
+            child: Stack(
+              children: [
+                Center(
+                  child: kIsWeb ? Image.network(image.path) : Image.file(File(image.path)),
+                ),
+                Positioned(
+                  top: 40,
+                  left: 20,
+                  child: IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white, size: 30),
+                    onPressed: () => Navigator.pop(context, false),
+                  ),
+                ),
+                Positioned(
+                  bottom: 30,
+                  right: 20,
+                  child: FloatingActionButton(
+                    backgroundColor: const Color(0xFF075E54),
+                    child: const Icon(Icons.send, color: Colors.white),
+                    onPressed: () => Navigator.pop(context, true),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      if (shouldSend == true) {
+        setState(() {
+          _selectedFiles.add(File(image.path));
+          _selectedFileNames.add(image.name);
+        });
+        _sendMessage();
+      }
+    }
+  }
+
+  void _removeAttachment(int index) {
     setState(() {
-      _selectedFile = null;
-      _selectedFileName = null;
+      _selectedFiles.removeAt(index);
+      _selectedFileNames.removeAt(index);
       _updateTextFieldState();
     });
   }
 
   void _updateTextFieldState() {
-    final isEmpty = _messageController.text.isEmpty && _selectedFile == null;
+    final isEmpty = _messageController.text.isEmpty && _selectedFiles.isEmpty;
     if (_isTextFieldEmpty != isEmpty) {
       setState(() {
         _isTextFieldEmpty = isEmpty;
@@ -4201,148 +4460,146 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
   }
 
   Future<void> _sendMessage() async {
-    final trimmed = _messageController.text.trim();
-    if (trimmed.isEmpty && _selectedFile == null) return;
+    final text = _messageController.text.trim();
+    if (text.isEmpty && _selectedFiles.isEmpty) return;
     
     if (_studentUsername == null || _studentUsername!.isEmpty) {
       debugPrint('Cannot send message: student name not initialized');
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please wait, initializing chat...')),
       );
-      _initializeChat(); // Retry initialization
+      _initializeChat();
       return;
     }
     
-    if (_teacherUsername == null || _teacherUsername!.isEmpty) {
-      debugPrint('Cannot send message: teacher username not initialized');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Teacher information not available.')),
-      );
+    if (widget.contact['name'] == null) {
+      debugPrint('Cannot send message: teacher name not available');
       return;
     }
     
-    // Store the text and file before clearing
-    final messageText = trimmed;
-    final attachmentFile = _selectedFile;
-    final attachmentName = _selectedFileName;
+    final List<File> filesToSend = List.from(_selectedFiles);
+    final List<String> fileNamesToSend = List.from(_selectedFileNames);
     
     _messageController.clear();
     setState(() {
-      _selectedFile = null;
-      _selectedFileName = null;
+      _selectedFiles.clear();
+      _selectedFileNames.clear();
       _isTextFieldEmpty = true;
     });
-    
-    // Optimistically add message to UI with unique temp ID
+
+    String? groupId = widget.isGroup ? widget.contact['id']?.toString() : null;
+
+    if (text.isNotEmpty && filesToSend.isEmpty) {
+      await _sendSingleMessage(text: text, groupId: groupId);
+    } else if (filesToSend.isNotEmpty) {
+      for (int i = 0; i < filesToSend.length; i++) {
+        final file = filesToSend[i];
+        final fileName = fileNamesToSend[i];
+        final caption = (i == 0 && text.isNotEmpty) ? text : null;
+        await _sendSingleMessage(text: caption, file: file, fileName: fileName, groupId: groupId);
+      }
+    }
+  }
+
+  Future<void> _sendSingleMessage({String? text, File? file, String? fileName, String? groupId}) async {
+    final messageText = text ?? (file != null ? '📎 $fileName' : '');
+    if (messageText.isEmpty && file == null) return;
+
     final tempId = 'temp_${DateTime.now().millisecondsSinceEpoch}_${messageText.hashCode}';
-    final tempTimestamp = DateTime.now().toIso8601String();
+    final tempTimestamp = DateTime.now().toUtc().toIso8601String();
     
     setState(() {
       _messageIds.add(tempId);
-      final displayMsg = messageText.isEmpty && attachmentName != null ? '📎 $attachmentName' : messageText;
-      
       _messages.add(Map<String, dynamic>.from({
         'text': messageText,
         'isTeacher': false,
         'time': intl.DateFormat('hh:mm a').format(DateTime.now()),
         'message_id': tempId,
         'timestamp': tempTimestamp,
-        'attachment': attachmentFile?.path, // Store local path for preview
-        'attachment_name': attachmentName,
+        'attachment': file?.path,
+        'attachment_name': fileName,
       }));
       
-      // Update the home screen's chat list
       widget.onLastMessageUpdate?.call(
-        widget.teacher['name'] ?? 'Teacher',
-        displayMsg,
+        widget.contact['name'] ?? 'Contact',
+        messageText,
         tempTimestamp,
-        true, // isSentByMe
-        false, // isRead
+        true,
+        false,
       );
     });
     
     _scrollToBottom();
     
-    final localFilePath = attachmentFile?.path;
+    // Read file bytes for web platform
+    List<int>? fileBytes;
+    if (file != null && kIsWeb) {
+      try {
+        fileBytes = await file.readAsBytes();
+      } catch (e) {
+        debugPrint('Error reading file bytes: $e');
+      }
+    }
 
     try {
-      if (localFilePath != null) {
-        // Send via REST API for attachments
+      if (file != null || text != null) {
         final recipientForApi = _teacherEmail ?? _teacherUsername ?? '';
         final response = await api.ApiService.sendMessageWithAttachment(
-          recipient: recipientForApi,
-          messageText: messageText,
-          filePath: localFilePath,
-          messageType: localFilePath.toLowerCase().endsWith('.jpg') || 
-                       localFilePath.toLowerCase().endsWith('.jpeg') || 
-                       localFilePath.toLowerCase().endsWith('.png') ? 'image' : 'file',
+          recipient: widget.isGroup ? '' : (_teacherEmail ?? _teacherUsername ?? ''),
+          messageText: text,
+          filePath: kIsWeb ? null : file?.path,
+          fileBytes: fileBytes,
+          fileName: fileName,
+          messageType: file != null ? 
+            (file.path.toLowerCase().endsWith('.jpg') || 
+             file.path.toLowerCase().endsWith('.jpeg') || 
+             file.path.toLowerCase().endsWith('.png') ? 'image' : 'file') : 'text',
+          groupId: groupId,
         );
         
-        if (response != null) {
+        if (response != null && mounted) {
           final realId = response['message_id'].toString();
-          // Update temp ID with real ID
           setState(() {
             final idx = _messages.indexWhere((m) => m['message_id'] == tempId);
             if (idx != -1) {
               _messages[idx]['message_id'] = realId;
               _messages[idx]['attachment_url'] = response['attachment_url'];
+              _messages[idx]['attachment_name'] = response['attachment_name'] ?? fileName;
               _messageIds.remove(tempId);
               _messageIds.add(realId);
             }
           });
-          debugPrint('Attachment sent successfully via REST API');
+        } else if (file != null) {
+           throw Exception("Failed to upload attachment");
         } else {
-          throw Exception("Failed to upload attachment");
-        }
-      } else {
-        // Original WebSocket logic for text messages
-        if (_chatService == null) {
-          debugPrint('Cannot send message: chat service not initialized');
-          _initializeRealtimeChat().catchError((error) {
-            debugPrint('Failed to reconnect: $error');
-          });
-          return;
-        }
-
-        if (_chatService!.isConnected) {
-          final senderForWs = _studentEmail ?? _studentUsername!;
-          final recipientForWs = _teacherEmail ?? _teacherUsername ?? '';
-          
-          if (recipientForWs.isEmpty) {
-            debugPrint('ERROR: Recipient is empty, cannot send message');
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Teacher information not available.')),
-              );
-            }
-            return;
-          }
-          
-          _chatService!.sendMessage(
-            sender: senderForWs,
-            recipient: recipientForWs,
-            message: messageText,
-          );
-          debugPrint('Message sent: student name=$_studentUsername, teacher=$_teacherUsername');
-        } else {
-          debugPrint('Chat service not connected, reconnecting...');
-          _initializeRealtimeChat();
+           // Fallback to WS if REST fails for text only (unlikely but safe)
+           _sendWsFallback(text!);
         }
       }
     } catch (error) {
       debugPrint('Error sending message: $error');
-      // Remove optimistic message on error
-      setState(() {
-        _messages.removeWhere((msg) => msg['message_id'] == tempId);
-        _messageIds.remove(tempId);
-      });
       if (mounted) {
+        setState(() {
+          _messages.removeWhere((msg) => msg['message_id'] == tempId);
+          _messageIds.remove(tempId);
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Failed to send message: $error')),
         );
       }
-      _messageController.text = messageText; // Restore text
     }
+  }
+
+  void _sendWsFallback(String text) {
+     if (_chatService != null && _chatService!.isConnected) {
+        final senderForWs = _studentEmail ?? _studentUsername!;
+        final recipientForWs = _teacherEmail ?? _teacherUsername ?? '';
+        _chatService!.sendMessage(
+          sender: senderForWs,
+          recipient: recipientForWs,
+          message: text,
+        );
+     }
   }
 
   void _sendVoiceMessage() {
@@ -4352,10 +4609,27 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
 
   Future<void> _initializeChat() async {
     try {
-      setState(() {
-        _isLoadingMessages = true;
-      });
-      
+      // FOR GROUPS: Simple initialization
+      if (widget.isGroup) {
+        _chatRoomId = widget.contact['id']?.toString();
+        _studentUsername = 'Parent/Student'; // We'll get real name if needed from profile
+        
+        // Still need parent profile for sender info
+        Map<String, dynamic>? profile = await api.ApiService.fetchParentProfile();
+        if (profile != null) {
+           final user = profile['user'] as Map?;
+           _studentEmail = user?['username']?.toString() ?? user?['email']?.toString();
+           _studentUsername = '${user?['first_name'] ?? ''} ${user?['last_name'] ?? ''}'.trim();
+           if (_studentUsername!.isEmpty) _studentUsername = user?['username']?.toString() ?? 'Parent/Student';
+        }
+
+        await _loadExistingMessages();
+        _initializeRealtimeChat();
+        setState(() => _isLoadingMessages = false);
+        return;
+      }
+
+      // FOR INDIVIDUALS: Complex identity resolution
       // Fetch parent profile to get student data
       Map<String, dynamic>? parentData = await api.ApiService.fetchParentProfile();
       debugPrint('Parent data received: ${parentData?.keys}');
@@ -4475,7 +4749,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
             _studentUsername = extractedStudentName;
             
             // Get teacher username/name/email
-            final teacherUser = widget.teacher['user'] as Map<String, dynamic>?;
+            final teacherUser = widget.contact['user'] as Map<String, dynamic>?;
             String teacherFirstName = '';
             String teacherLastName = '';
             String teacherEmail = '';
@@ -4487,7 +4761,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
               teacherUsername = teacherUser['username'] as String? ?? '';
             }
             final teacherFullName = '$teacherFirstName $teacherLastName'.trim();
-            final teacherName = (widget.teacher['name'] as String? ?? '').trim();
+            final teacherName = (widget.contact['name'] as String? ?? '').trim();
             final finalTeacherName = teacherName.isNotEmpty ? teacherName : teacherFullName;
             
             _teacherUsername = finalTeacherName.isNotEmpty 
@@ -4593,7 +4867,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
                               (studentEmailValue.isNotEmpty ? studentEmailValue : '');
                 
                 // Get teacher info
-                final teacherUser = widget.teacher['user'] as Map<String, dynamic>?;
+                final teacherUser = widget.contact['user'] as Map<String, dynamic>?;
                 String teacherFirstName = '';
                 String teacherLastName = '';
                 String teacherEmail = '';
@@ -4605,7 +4879,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
                   teacherUsername = teacherUser['username'] as String? ?? '';
                 }
                 final teacherFullName = '$teacherFirstName $teacherLastName'.trim();
-                final teacherName = (widget.teacher['name'] as String? ?? '').trim();
+                final teacherName = (widget.contact['name'] as String? ?? '').trim();
                 final finalTeacherName = teacherName.isNotEmpty ? teacherName : teacherFullName;
                 
                 _teacherUsername = finalTeacherName.isNotEmpty 
@@ -4667,7 +4941,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
             // Use student name if found, otherwise use parent name, but never use "Parent" as default
             _studentUsername = studentNameFromParent ?? (parentName.isNotEmpty ? parentName : 'Student');
             
-            final teacherUser = widget.teacher['user'] as Map<String, dynamic>?;
+            final teacherUser = widget.contact['user'] as Map<String, dynamic>?;
             String teacherFirstName = '';
             String teacherLastName = '';
             if (teacherUser != null) {
@@ -4675,7 +4949,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
               teacherLastName = (teacherUser['last_name'] as String? ?? '').trim();
             }
             final teacherFullName = '$teacherFirstName $teacherLastName'.trim();
-            final teacherName = (widget.teacher['name'] as String? ?? '').trim();
+            final teacherName = (widget.contact['name'] as String? ?? '').trim();
             final finalTeacherName = teacherName.isNotEmpty ? teacherName : teacherFullName;
             
             _teacherUsername = finalTeacherName.isNotEmpty 
@@ -4829,11 +5103,11 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
       
       // Get teacher info for final fallback
       // Get teacher info for final fallback
-      final teacherUser = widget.teacher['user'] as Map<String, dynamic>?;
+      final teacherUser = widget.contact['user'] as Map<String, dynamic>?;
       String teacherFirstName = '';
       String teacherLastName = '';
-      String teacherUsername = widget.teacher['username'] as String? ?? '';
-      String teacherEmail = widget.teacher['email'] as String? ?? '';
+      String teacherUsername = widget.contact['username'] as String? ?? '';
+      String teacherEmail = widget.contact['email'] as String? ?? '';
       
       if (teacherUser != null) {
         teacherFirstName = (teacherUser['first_name'] as String? ?? '').trim();
@@ -4843,7 +5117,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
       }
       
       final teacherFullName = '$teacherFirstName $teacherLastName'.trim();
-      final teacherName = (widget.teacher['name'] as String? ?? '').trim();
+      final teacherName = (widget.contact['name'] as String? ?? '').trim();
       final finalTeacherName = teacherName.isNotEmpty ? teacherName : (teacherFullName.isNotEmpty ? teacherFullName : 'Teacher');
       _teacherUsername = finalTeacherName;
       
@@ -4895,9 +5169,8 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
       }
       
       _initializeRealtimeChat();
-      setState(() {
-        _isLoadingMessages = false;
-      });
+      // Load history after data is initialized
+      _loadExistingMessages();
     } catch (e, stackTrace) {
       debugPrint('Error initializing chat: $e');
       debugPrint('Stack trace: $stackTrace');
@@ -4913,58 +5186,90 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
       return;
     }
     
+    // Use teacher ID from parent if available for more reliable identification
+    final teacherId = widget.contact['id']?.toString() ?? widget.contact['user_id']?.toString();
+    
+    setState(() => _isLoadingMessages = true);
     try {
       // Fetch messages using the new ChatMessage API endpoint (WhatsApp/Telegram-like)
-      final messages = await api.ApiService.fetchChatMessages(_studentEmail!, _teacherEmail!);
+      final messages = await api.ApiService.fetchChatMessages(
+        widget.isGroup ? '' : _studentEmail!, 
+        widget.isGroup ? '' : _teacherEmail!,
+        otherUserId: widget.isGroup ? null : (widget.contact['id']?.toString() ?? widget.contact['user_id']?.toString()),
+        groupId: widget.isGroup ? widget.contact['id']?.toString() : null,
+      );
       
       debugPrint('Loaded ${messages.length} existing chat messages');
       
-      setState(() {
-        // Clear existing messages and message IDs to prevent duplicates
-        _messages.clear();
-        _messageIds.clear();
-        
-        _messages = messages.map((msg) {
-          final sender = msg['sender'] is Map ? Map<String, dynamic>.from(msg['sender'] as Map) : null;
-          final senderUsername = sender?['username']?.toString() ?? '';
-          final senderEmail = sender?['email']?.toString() ?? '';
-          final senderFirstName = sender?['first_name']?.toString() ?? '';
-          final senderLastName = sender?['last_name']?.toString() ?? '';
-          final senderName = '$senderFirstName $senderLastName'.trim();
+      if (mounted) {
+        setState(() {
+          // Process messages from backend
+          final List<Map<String, dynamic>> history = messages.map((msg) {
+            final sender = msg['sender'] is Map ? Map<String, dynamic>.from(msg['sender'] as Map) : null;
+            final senderUsername = sender?['username']?.toString() ?? '';
+            final senderEmail = sender?['email']?.toString() ?? '';
+            final senderFirstName = sender?['first_name']?.toString() ?? '';
+            final senderLastName = sender?['last_name']?.toString() ?? '';
+            final senderName = '$senderFirstName $senderLastName'.trim();
+            
+            final isTeacher = senderUsername == _teacherUsername || 
+                             senderEmail == _teacherUsername ||
+                             senderName == _teacherUsername ||
+                             (widget.contact['user'] != null && 
+                              (widget.contact['user'] is Map && 
+                               (Map<String, dynamic>.from(widget.contact['user'] as Map))['username']?.toString() == senderUsername));
+            
+            final messageText = msg['message_text']?.toString() ?? 
+                               msg['message']?.toString() ?? 
+                               msg['subject']?.toString() ?? '';
+            
+            final messageId = msg['message_id']?.toString() ?? 
+                             msg['id']?.toString() ?? 
+                             DateTime.now().toUtc().millisecondsSinceEpoch.toString();
+            
+            return Map<String, dynamic>.from({
+              'text': messageText,
+              'isTeacher': isTeacher,
+              'time': _formatMessageTime(msg['created_at']?.toString()),
+              'message_id': messageId,
+              'is_read': msg['is_read'] ?? false,
+              'timestamp': msg['created_at']?.toString() ?? DateTime.now().toUtc().toIso8601String(),
+              'attachment_url': msg['attachment_url'],
+            });
+          }).toList().reversed.toList();
           
-          // Check if sender is teacher by comparing username, email, or name
-          final isTeacher = senderUsername == _teacherUsername || 
-                           senderEmail == _teacherUsername ||
-                           senderName == _teacherUsername ||
-                           (widget.teacher['user'] != null && 
-                            (widget.teacher['user'] is Map && 
-                             (Map<String, dynamic>.from(widget.teacher['user'] as Map))['username']?.toString() == senderUsername));
+          // Merge history safely
+          // 1. Identify existing IDs
+          final existingIds = _messages.map((m) => m['message_id']?.toString()).toSet();
           
-          // Use message_text from ChatMessage model (fallback to message for backward compatibility)
-          final messageText = msg['message_text']?.toString() ?? 
-                             msg['message']?.toString() ?? 
-                             msg['subject']?.toString() ?? '';
+          // 2. Identify text of outgoing messages in history
+          final historySentTexts = history.where((h) => !(h['isTeacher'] as bool)).map((h) => h['text'] as String).toSet();
           
-          final messageId = msg['message_id']?.toString() ?? 
-                           msg['id']?.toString() ?? 
-                           DateTime.now().millisecondsSinceEpoch.toString();
+          // 3. Remove temp messages matched in history
+          _messages.removeWhere((m) => m['message_id']?.toString().startsWith('temp_') == true && historySentTexts.contains(m['text']));
           
-          _messageIds.add(messageId);
+          // 4. Add only new messages from history
+          for (final msg in history) {
+            if (!existingIds.contains(msg['message_id']?.toString())) {
+               _messages.add(msg);
+               existingIds.add(msg['message_id']?.toString());
+            }
+          }
           
-          return Map<String, dynamic>.from({
-            'text': messageText,
-            'isTeacher': isTeacher,
-            'time': _formatMessageTime(msg['created_at']?.toString()),
-            'message_id': messageId, // Include message_id for tracking
-            'is_read': msg['is_read'] ?? false, // Include read status
-            'timestamp': msg['created_at']?.toString() ?? DateTime.now().toIso8601String(),
-            'attachment_url': msg['attachment_url'],
+          // 5. Sort and ID sync
+          _messages.sort((a, b) {
+            final tA = a['timestamp']?.toString() ?? '';
+            final tB = b['timestamp']?.toString() ?? '';
+            return tA.compareTo(tB);
           });
-        }).toList().reversed.toList();
-      });
-      
-      _scrollToBottom();
-      debugPrint('Processed ${_messages.length} messages for display');
+          
+          _messageIds.clear();
+          _messageIds.addAll(_messages.map((m) => m['message_id'].toString()));
+          
+          _isLoadingMessages = false;
+        });
+        _scrollToBottom();
+      }
     } catch (e) {
       debugPrint('Failed to load existing messages: $e');
       // Fallback to old Communication API if ChatMessage API fails
@@ -4989,9 +5294,9 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
             final isTeacher = senderUsername == _teacherUsername || 
                              senderEmail == _teacherUsername ||
                              senderName == _teacherUsername ||
-                             (widget.teacher['user'] != null && 
-                              (widget.teacher['user'] is Map && 
-                               (Map<String, dynamic>.from(widget.teacher['user'] as Map))['username']?.toString() == senderUsername));
+                             (widget.contact['user'] != null && 
+                              (widget.contact['user'] is Map && 
+                               (Map<String, dynamic>.from(widget.contact['user'] as Map))['username']?.toString() == senderUsername));
             
             final messageId = msg['message_id']?.toString() ?? 
                              msg['id']?.toString() ?? 
@@ -5004,7 +5309,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
               'isTeacher': isTeacher,
               'time': _formatMessageTime(msg['created_at']?.toString()),
               'message_id': messageId,
-              'timestamp': msg['created_at']?.toString() ?? DateTime.now().toIso8601String(),
+              'timestamp': msg['created_at']?.toString() ?? DateTime.now().toUtc().toIso8601String(),
             });
           }).toList();
         });
@@ -5035,14 +5340,16 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
     if (_chatRoomId == null || _studentUsername == null || _teacherUsername == null) return;
     
     try {
-      debugPrint('=== Student Chat Connection ===');
+      debugPrint('=== ${widget.isGroup ? "Group" : "Student"} Chat Connection ===');
       debugPrint('Room ID: $_chatRoomId');
-      debugPrint('Student name: $_studentUsername');
-      debugPrint('Teacher username: $_teacherUsername');
-      debugPrint('Chat type: teacher-student');
+      debugPrint('Sender: $_studentUsername');
+      debugPrint('Chat type: ${widget.isGroup ? "group" : "teacher-student"}');
       
       _chatService = RealtimeChatService(baseWsUrl: 'ws://localhost:8000'); // Use localhost for web
-      await _chatService!.connect(roomId: _chatRoomId!, chatType: 'teacher-student');
+      await _chatService!.connect(
+        roomId: _chatRoomId!, 
+        chatType: widget.isGroup ? 'group' : 'teacher-student'
+      );
       _chatSubscription = _chatService!.stream?.listen((event) {
         try {
           final payload = event is String ? event : event.toString();
@@ -5064,17 +5371,17 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
             final sender = decoded['sender']?.toString() ?? '';
             
             // Determine if sender is teacher by comparing with teacher's username/email
-            final teacherUser = widget.teacher['user'] as Map<String, dynamic>?;
+            final teacherUser = widget.contact['user'] as Map<String, dynamic>?;
             final teacherUsername = teacherUser?['username']?.toString() ?? '';
             final teacherEmail = teacherUser?['email']?.toString() ?? '';
-            final teacherName = widget.teacher['name']?.toString() ?? '';
+            final teacherName = widget.contact['name']?.toString() ?? '';
             
             // Get sender and recipient IDs for proper filtering
             final senderUsername = decoded['sender_username']?.toString() ?? sender;
             final senderId = decoded['sender_id']?.toString() ?? '';
             final recipient = decoded['recipient']?.toString() ?? '';
             final recipientId = decoded['recipient_id']?.toString() ?? '';
-            final timestamp = decoded['timestamp']?.toString() ?? DateTime.now().toIso8601String();
+            final timestamp = decoded['timestamp']?.toString() ?? DateTime.now().toUtc().toIso8601String();
             
             // Normalize names for better matching
             final normalizedTeacherName = normalizeNameForRoomId(teacherName);
@@ -5261,7 +5568,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
               
               // Update the home screen's chat list
               widget.onLastMessageUpdate?.call(
-                widget.teacher['name'] ?? 'Teacher',
+                widget.contact['name'] ?? (widget.isGroup ? 'Group' : 'Teacher'),
                 messageText,
                 timestamp,
                 !isTeacher, // isSentByMe
@@ -5273,7 +5580,18 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
             } else {
               debugPrint('Duplicate message ignored (ID: $messageId, text: $messageText)');
             }
-          } else if (messageType == 'error') {
+            if (messageType == 'group_removal') {
+              final rid = decoded['group_id']?.toString();
+              if (rid == (widget.contact['id']?.toString() ?? widget.contact['group_id']?.toString())) {
+                if (mounted) {
+                  setState(() {
+                    _isRemovedFromGroup = true;
+                    _groupRemovalMessage = decoded['message'] ?? 'You have been removed from this group';
+                  });
+                }
+              }
+              return;
+            }
             debugPrint('Chat error: ${decoded['message']}');
           }
         } catch (error) {
@@ -5303,7 +5621,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
               radius: 20,
               backgroundColor: Colors.white,
               child: Text(
-                widget.teacher['avatar'] ?? 'T',
+                widget.contact['avatar'] ?? (widget.isGroup ? '👥' : 'T'),
                 style: const TextStyle(
                   color: Color(0xFF667eea),
                   fontWeight: FontWeight.bold,
@@ -5317,7 +5635,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    widget.teacher['name'] ?? 'Teacher',
+                    widget.contact['name'] ?? (widget.isGroup ? 'Group' : 'Teacher'),
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
@@ -5326,7 +5644,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    widget.teacher['subject'] ?? 'Teacher',
+                    widget.contact['subject'] ?? (widget.isGroup ? 'Group Chat' : 'Teacher'),
                     style: const TextStyle(
                       color: Colors.white70,
                       fontSize: 12,
@@ -5334,6 +5652,24 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
                   ),
                 ],
               ),
+            ),
+            // Info icon for groups
+            if (widget.isGroup)
+            IconButton(
+              icon: const Icon(Icons.info_outline, color: Colors.white),
+              onPressed: () {
+                showDialog(
+                  context: context,
+                  builder: (context) => GroupInfoDialog(
+                    groupId: widget.contact['id']?.toString() ?? '',
+                    groupName: widget.contact['name'] ?? 'Group Info',
+                    onNameUpdated: (newName) {
+                      // Logic to update name in parent if needed
+                    },
+                    isReadOnly: true,
+                  ),
+                );
+              },
             ),
             // Three dots menu
             IconButton(
@@ -5349,7 +5685,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
         children: [
           // Messages
           Expanded(
-            child: _isLoadingMessages
+            child: (_isLoadingMessages && _messages.isEmpty)
                 ? const Center(child: CircularProgressIndicator())
                 : _messages.isEmpty
                     ? Container(
@@ -5381,6 +5717,16 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
                           itemCount: _messages.length,
                           itemBuilder: (context, index) {
                             final message = _messages[index];
+                            final bool showDateHeader = index == 0 || !_isSameDay(_messages[index - 1]['timestamp'] ?? '', message['timestamp'] ?? '');
+                            
+                            if (showDateHeader) {
+                              return Column(
+                                children: [
+                                  _buildDateSeparator(message['timestamp'] ?? ''),
+                                  _buildMessage(message),
+                                ],
+                              );
+                            }
                             return _buildMessage(message);
                           },
                         ),
@@ -5399,41 +5745,72 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
                 ),
               ],
             ),
-            child: Column(
+            child: _isRemovedFromGroup
+              ? Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red[50],
+                    border: Border(top: BorderSide(color: Colors.red[100]!)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline, color: Colors.red),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          _groupRemovalMessage ?? 'You are no longer a participant in this group',
+                          style: TextStyle(color: Colors.red[700], fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_selectedFile != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.grey[100],
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            _selectedFileName?.toLowerCase().endsWith('.jpg') == true ||
-                                    _selectedFileName?.toLowerCase().endsWith('.png') == true
-                                ? Icons.image
-                                : Icons.insert_drive_file,
-                            color: const Color(0xFF667eea),
+                if (_selectedFileNames.isNotEmpty)
+                  Container(
+                    height: 50,
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _selectedFileNames.length,
+                      itemBuilder: (context, index) {
+                        final name = _selectedFileNames[index];
+                        final isImage = name.toLowerCase().endsWith('.jpg') || 
+                                        name.toLowerCase().endsWith('.jpeg') || 
+                                        name.toLowerCase().endsWith('.png');
+                        return Container(
+                          margin: const EdgeInsets.only(right: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.blue[50],
+                            borderRadius: BorderRadius.circular(20),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _selectedFileName ?? 'File',
-                              style: const TextStyle(fontSize: 14),
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(isImage ? Icons.image : Icons.attach_file, 
+                                   size: 16, color: const Color(0xFF667eea)),
+                              const SizedBox(width: 4),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 120),
+                                child: Text(
+                                  name,
+                                  style: const TextStyle(fontSize: 12),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              GestureDetector(
+                                onTap: () => _removeAttachment(index),
+                                child: const Icon(Icons.close, size: 16, color: Colors.grey),
+                              ),
+                            ],
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.close, size: 20),
-                            onPressed: _removeAttachment,
-                          ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
                   ),
                 Row(
@@ -5441,6 +5818,11 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
                     IconButton(
                       icon: const Icon(Icons.attach_file, color: Colors.grey),
                       onPressed: _pickAttachment,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.camera_alt, color: Colors.grey),
+                      onPressed: _openCamera,
+                      tooltip: 'Camera',
                     ),
                     Expanded(
                       child: Container(
@@ -5451,7 +5833,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
                         child: TextField(
                           controller: _messageController,
                           decoration: InputDecoration(
-                            hintText: 'Type a message...',
+                            hintText: _selectedFileNames.isNotEmpty ? 'Add a caption...' : 'Type a message...',
                             border: InputBorder.none,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                             hintStyle: TextStyle(color: Colors.grey[500]),
@@ -5484,6 +5866,96 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
     );
   }
 
+  Widget _buildDateSeparator(String timestamp) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 20),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE1F5FE),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.05),
+                blurRadius: 2,
+                offset: const Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Text(
+            _formatChatHeaderDate(timestamp),
+            style: const TextStyle(
+              color: Color(0xFF0288D1),
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+
+  Future<void> _downloadAttachment(String? urlStr, String? name) async {
+    if (urlStr == null || urlStr.isEmpty) return;
+    
+    final url = urlStr;
+    final fileName = name ?? url.split('/').last;
+
+    if (!url.startsWith('http')) {
+       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('File is local'),
+        duration: Duration(seconds: 1),
+      ));
+      return;
+    }
+    
+    try {
+      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+         final downloadDir = await getDownloadsDirectory();
+         if (downloadDir != null) {
+           final savePath = '${downloadDir.path}\\$fileName';
+           if (File(savePath).existsSync()) {
+             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('File exists: $savePath')));
+              await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication); 
+             return; 
+           }
+           
+           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Downloading...')));
+           await Dio().download(url, savePath);
+           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved to $savePath')));
+           await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+         } else {
+           await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+         }
+      } else {
+        if (['.jpg', '.jpeg', '.png'].any((ext) => url.toLowerCase().endsWith(ext))) {
+           var response = await Dio().get(url, options: Options(responseType: ResponseType.bytes));
+           final result = await ImageGallerySaver.saveImage(
+             Uint8List.fromList(response.data),
+             quality: 100, 
+             name: fileName
+           );
+           if (result != null && result['isSuccess']) {
+             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Image saved to Gallery')));
+           }
+        } else {
+           if (await canLaunchUrl(Uri.parse(url))) {
+             await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+           }
+        }
+      }
+    } catch (e) {
+      debugPrint('Download error: $e');
+       try {
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      } catch (e2) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Download failed: $e')));
+      }
+    }
+  }
+
   Widget _buildMessage(Map<String, dynamic> message) {
     final String text = message['text'] ?? '';
     final bool isTeacher = message['isTeacher'] ?? false;
@@ -5504,7 +5976,7 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
               radius: 16,
               backgroundColor: Colors.grey[300],
               child: Text(
-                widget.teacher['avatar'] ?? 'T',
+                widget.contact['avatar'] ?? (widget.isGroup ? '👥' : 'T'),
                 style: const TextStyle(
                   color: Colors.black87,
                   fontWeight: FontWeight.bold,
@@ -5542,50 +6014,81 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (attachmentUrl != null) ...[
-                    if (attachmentUrl.toLowerCase().endsWith('.jpg') ||
-                        attachmentUrl.toLowerCase().endsWith('.png') ||
-                        attachmentUrl.toLowerCase().endsWith('.jpeg'))
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: attachmentUrl.startsWith('http')
-                            ? Image.network(
-                                attachmentUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) =>
-                                    const Icon(Icons.broken_image, size: 50),
-                              )
-                            : Image.file(
-                                File(attachmentUrl),
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) =>
-                                    const Icon(Icons.broken_image, size: 50),
-                              ),
-                      )
-                    else
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.05),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.insert_drive_file, size: 20),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                attachmentName ?? 'Document',
-                                style: const TextStyle(fontSize: 13),
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                  if (attachmentUrl != null)
+                    (attachmentUrl.toLowerCase().endsWith('.jpg') ||
+                            attachmentUrl.toLowerCase().endsWith('.png') ||
+                            attachmentUrl.toLowerCase().endsWith('.jpeg'))
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: GestureDetector(
+                              onTap: () => _downloadAttachment(
+                                  attachmentUrl, attachmentName),
+                              child: attachmentUrl.startsWith('http')
+                                  ? Image.network(
+                                      attachmentUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (context, error, stackTrace) {
+                                        return Container(
+                                          height: 100,
+                                          width: 100,
+                                          color: Colors.grey[200],
+                                          child: const Icon(Icons.broken_image,
+                                              size: 50, color: Colors.red),
+                                        );
+                                      },
+                                      loadingBuilder:
+                                          (context, child, loadingProgress) {
+                                        if (loadingProgress == null) return child;
+                                        return Container(
+                                          height: 150,
+                                          width: 150,
+                                          alignment: Alignment.center,
+                                          child: CircularProgressIndicator(
+                                            value: loadingProgress
+                                                        .expectedTotalBytes !=
+                                                    null
+                                                ? loadingProgress
+                                                        .cumulativeBytesLoaded /
+                                                    loadingProgress
+                                                        .expectedTotalBytes!
+                                                : null,
+                                          ),
+                                        );
+                                      },
+                                    )
+                                  : Image.file(
+                                      File(attachmentUrl),
+                                      fit: BoxFit.cover,
+                                      errorBuilder:
+                                          (context, error, stackTrace) =>
+                                              const Icon(Icons.broken_image,
+                                                  size: 50),
+                                    ),
                             ),
-                          ],
-                        ),
-                      ),
-                    if (text.isNotEmpty) const SizedBox(height: 8),
-                  ],
+                          )
+                        : Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.05),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.insert_drive_file, size: 20),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    attachmentName ?? 'Document',
+                                    style: const TextStyle(fontSize: 13),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                  if (attachmentUrl != null && text.isNotEmpty)
+                    const SizedBox(height: 8),
                   if (text.isNotEmpty)
                     Text(
                       text,
@@ -5594,7 +6097,8 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
                         fontSize: 15,
                       ),
                     ),
-                  const SizedBox(height: 4),                  Row(
+                  const SizedBox(height: 4),
+                  Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -5632,261 +6136,239 @@ class _TeacherChatScreenState extends State<_TeacherChatScreen> {
 }
 
 // -------------------------------------------------------------------------
-// Group Chat Screen
+// Group Info Dialog
 // -------------------------------------------------------------------------
 
-class _GroupChatScreen extends StatefulWidget {
-  final Map<String, dynamic> group;
-  const _GroupChatScreen({required this.group});
+class GroupInfoDialog extends StatefulWidget {
+  final String groupId;
+  final String groupName;
+  final Function(String) onNameUpdated;
+  final bool isReadOnly;
+
+  const GroupInfoDialog({
+    Key? key,
+    required this.groupId,
+    required this.groupName,
+    required this.onNameUpdated,
+    this.isReadOnly = false,
+  }) : super(key: key);
 
   @override
-  State<_GroupChatScreen> createState() => _GroupChatScreenState();
+  State<GroupInfoDialog> createState() => _GroupInfoDialogState();
 }
 
-class _GroupChatScreenState extends State<_GroupChatScreen> {
-  final TextEditingController _messageController = TextEditingController();
-  final List<Map<String, dynamic>> _messages = [
-    {
-      'text': 'Parent meeting scheduled for Friday at 3 PM',
-      'sender': 'Admin',
-      'time': '1:15 PM',
-    },
-    {
-      'text': 'Thanks for the update!',
-      'sender': 'Sarah\'s Mom',
-      'time': '1:16 PM',
-    },
-    {
-      'text': 'Will there be a virtual option?',
-      'sender': 'John\'s Dad',
-      'time': '1:18 PM',
-    },
-    {
-      'text': 'Yes, we\'ll share the meeting link tomorrow.',
-      'sender': 'Admin',
-      'time': '1:20 PM',
-    },
-  ];
+class _GroupInfoDialogState extends State<GroupInfoDialog> {
+  bool _isLoading = true;
+  List<Map<String, dynamic>> _members = [];
+  String _currentName = '';
 
   @override
-  void dispose() {
-    _messageController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _currentName = widget.groupName;
+    _fetchMembers();
   }
 
-  void _sendMessage() {
-    if (_messageController.text.trim().isNotEmpty) {
-      setState(() {
-        _messages.add({
-          'text': _messageController.text,
-          'sender': 'You',
-          'time': 'Just now',
+  Future<void> _fetchMembers() async {
+    setState(() => _isLoading = true);
+    try {
+      final data = await api.ApiService.getGroupMembers(widget.groupId);
+      if (data.isNotEmpty) {
+        setState(() {
+          _members = List<Map<String, dynamic>>.from(data['members'] ?? []);
+          _currentName = data['group_name'] ?? _currentName;
         });
-        _messageController.clear();
-      });
+      }
+    } catch (e) {
+      debugPrint('Error fetching group members: $e');
+    } finally {
+      setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 600, maxHeight: 700),
+        width: 400,
+        height: 600,
+        padding: const EdgeInsets.all(20),
         child: Column(
           children: [
-            // Header
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Group Info',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            const Divider(),
+            const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(16),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    SchoolManagementSystemApp.primaryPurple,
-                    Color(0xFF764BA2),
-                  ],
-                ),
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(20),
-                  topRight: Radius.circular(20),
-                ),
+              decoration: BoxDecoration(
+                color: Colors.grey[100],
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Row(
                 children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back, color: Colors.white),
-                    onPressed: () => Navigator.of(context).pop(),
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: const Color(0xFF667eea),
+                    child: const Icon(Icons.group, color: Colors.white),
                   ),
-                  Text(
-                    widget.group['avatar'],
-                    style: const TextStyle(fontSize: 24),
-                  ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          widget.group['name'],
+                          _currentName,
                           style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
                             fontSize: 18,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
                         Text(
-                          '${widget.group['members']} members',
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
+                          '${_members.length} participants',
+                          style: TextStyle(
+                            color: Colors.grey[600],
+                            fontSize: 14,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.info_outline, color: Colors.white),
-                    onPressed: () => _showSnackBar("Group Info"),
-                  ),
                 ],
               ),
             ),
-            // Messages
+            const SizedBox(height: 20),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Participants',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF667eea),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             Expanded(
-              child: Container(
-                color: Colors.grey.shade50,
-                child: ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _messages.length,
-                  itemBuilder: (context, index) {
-                    final message = _messages[index];
-                    final isMe = message['sender'] == 'You';
-                    return _buildGroupMessage(
-                      message['text'],
-                      message['sender'],
-                      message['time'],
-                      isMe,
-                    );
-                  },
-                ),
-              ),
-            ),
-            // Input
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
-                    blurRadius: 4,
-                    offset: const Offset(0, -2),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(
-                      Icons.attach_file,
-                      color: SchoolManagementSystemApp.primaryPurple,
+              child: _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : ListView.builder(
+                      itemCount: _members.length,
+                      itemBuilder: (context, index) {
+                        final member = _members[index];
+                        final name = member['full_name'] ?? member['username'];
+                        final className = member['class_name'];
+                        final section = member['section'];
+                        final grade = member['grade'];
+                        
+                        String sub = '';
+                        if (className != null && className.toString().toLowerCase() != 'null') {
+                          sub = 'Class $className';
+                          if (section != null && section.toString().toLowerCase() != 'null') sub += '-$section';
+                        }
+                        if (grade != null && grade.toString().toLowerCase() != 'null') {
+                          if (sub.isNotEmpty) sub += ' • ';
+                          sub += 'Grade $grade';
+                        }
+                        
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: Colors.grey[300],
+                            child: Text(
+                              name.isNotEmpty ? name[0].toUpperCase() : '?',
+                              style: const TextStyle(color: Colors.black87),
+                            ),
+                          ),
+                          title: Text(name),
+                          subtitle: sub.isNotEmpty ? Text(sub) : null,
+                        );
+                      },
                     ),
-                    onPressed: () => _showSnackBar("Attach file dialog"),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _messageController,
-                      decoration: InputDecoration(
-                        hintText: 'Type a message...',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(25),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 10,
-                        ),
-                      ),
-                      onSubmitted: (_) => _sendMessage(),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FloatingActionButton(
-                    mini: true,
-                    onPressed: _sendMessage,
-                    backgroundColor: SchoolManagementSystemApp.primaryPurple,
-                    child: const Icon(Icons.send, color: Colors.white),
-                  ),
-                ],
-              ),
             ),
           ],
         ),
       ),
     );
-  }
-
-  Widget _buildGroupMessage(
-    String text,
-    String sender,
-    String time,
-    bool isMe,
-  ) {
-    return Align(
-      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        constraints: const BoxConstraints(maxWidth: 350),
-        decoration: BoxDecoration(
-          color: isMe ? SchoolManagementSystemApp.primaryPurple : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (!isMe)
-              Text(
-                sender,
-                style: const TextStyle(
-                  // UPDATED: Changed color to green (like WhatsApp) for contrast
-                  color: Color(0xFF075E54),
-                  fontWeight: FontWeight.w800, // Extra bold for emphasis
-                  fontSize: 13,
-                ),
-              ),
-            if (!isMe) const SizedBox(height: 4),
-            Text(
-              text,
-              style: TextStyle(
-                // UPDATED: Changed text color to pure black/white for maximum contrast
-                color: isMe ? Colors.white : Colors.black,
-                fontSize: 15,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              time,
-              style: TextStyle(
-                // UPDATED: Increased contrast on timestamps
-                color: isMe ? Colors.white : Colors.black54,
-                fontSize: 11,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showSnackBar(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
   }
 }
+
+String formatChatTime(String timestamp) {
+  if (timestamp.isEmpty) return '';
+  try {
+    String timeToParse = timestamp;
+    
+    final dt = DateTime.parse(timeToParse).toLocal();
+    final now = DateTime.now();
+    
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    final msgDate = DateTime(dt.year, dt.month, dt.day);
+
+    if (msgDate == today) {
+      return intl.DateFormat('h:mm a').format(dt);
+    } else if (msgDate == yesterday) {
+      return 'Yesterday';
+    } else if (today.difference(msgDate).inDays < 7) {
+      return intl.DateFormat('EEEE').format(dt);
+    } else {
+      return intl.DateFormat('MMM d').format(dt);
+    }
+  } catch (e) {
+    return timestamp;
+  }
+}
+
+bool _isSameDay(String ts1, String ts2) {
+  try {
+    String timeToParse1 = ts1;
+    
+    String timeToParse2 = ts2;
+    
+    
+    final d1 = DateTime.parse(timeToParse1).toLocal();
+    final d2 = DateTime.parse(timeToParse2).toLocal();
+    return d1.year == d2.year && d1.month == d2.month && d1.day == d2.day;
+  } catch (_) {
+    return false;
+  }
+}
+
+String _formatChatHeaderDate(String timestamp) {
+  if (timestamp.isEmpty) return '';
+  try {
+    String timeToParse = timestamp;
+    
+    final dt = DateTime.parse(timeToParse).toLocal();
+    final now = DateTime.now();
+    
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    final msgDate = DateTime(dt.year, dt.month, dt.day);
+
+    if (msgDate == today) {
+      return 'Today';
+    } else if (msgDate == yesterday) {
+      return 'Yesterday';
+    } else {
+      return intl.DateFormat('MMMM d, yyyy').format(dt);
+    }
+  } catch (e) {
+    return timestamp;
+  }
+}
+

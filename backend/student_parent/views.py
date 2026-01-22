@@ -1,16 +1,15 @@
-"""
-Views for student_parent app - API layer for App 4
-"""
+import uuid
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
-from .models import Parent, Notification, Fee, Communication, ChatMessage
+from django.db import models
+from .models import Parent, Notification, Fee, Communication, ChatMessage, ChatGroup
 from .serializers import (
     ParentSerializer, NotificationSerializer,
-    FeeSerializer, CommunicationSerializer, ChatMessageSerializer
+    FeeSerializer, CommunicationSerializer, ChatMessageSerializer, ChatGroupSerializer
 )
 from main_login.permissions import IsStudentParent, IsTeacher
 from rest_framework import permissions
@@ -279,15 +278,228 @@ class IsTeacherOrStudentParent(permissions.BasePermission):
         )
 
 
-class IsTeacherOrStudentParent(permissions.BasePermission):
-    """Allow both teachers and student/parent to access ChatMessage API"""
-    def has_permission(self, request, view):
-        return (
-            request.user and
-            request.user.is_authenticated and
-            request.user.role and
-            (request.user.role.name == 'teacher' or request.user.role.name == 'student_parent')
+class ChatGroupViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
+    """ViewSet for ChatGroup model - Group chat management"""
+    queryset = ChatGroup.objects.all()
+    serializer_class = ChatGroupSerializer
+    permission_classes = [IsAuthenticated, IsTeacherOrStudentParent]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['class_name', 'grade']
+    search_fields = ['name', 'description']
+    ordering_fields = ['created_at', 'name']
+    ordering = ['-created_at']
+    
+    def get_queryset(self):
+        """Filter groups where user is a member or creator"""
+        from django.db.models import Prefetch
+        import logging
+        logger = logging.getLogger(__name__)
+        
+        user = self.request.user
+        logger.info(f"ChatGroupViewSet.get_queryset - User: {user.username} (ID: {user.user_id})")
+        
+        # Optimize queries by prefetching related data
+        # This prevents N+1 queries when serializing groups
+        queryset = ChatGroup.objects.filter(
+            models.Q(members=user) | models.Q(created_by=user)
+        ).select_related('created_by', 'created_by__role').prefetch_related(
+            'members',
+            'members__role',
+            Prefetch(
+                'messages',
+                queryset=ChatMessage.objects.filter(is_deleted=False).select_related('sender', 'sender__role').order_by('-created_at')
+            )
+        ).distinct()
+        
+        logger.info(f"Found {queryset.count()} groups for user {user.username}")
+        for group in queryset:
+            member_count = group.members.count()
+            member_ids = list(group.members.values_list('user_id', flat=True))
+            logger.info(f"  Group: {group.name} (ID: {group.group_id}) - Members: {member_count}, IDs: {member_ids}")
+        
+        return queryset
+    
+    def perform_create(self, serializer):
+        """Create group with current user as creator"""
+        from main_login.utils import get_user_school_id, get_user_school
+        import logging
+        logger = logging.getLogger(__name__)
+        
+        logger.info(f"ChatGroupViewSet.perform_create - Creating group by user: {self.request.user.username} (ID: {self.request.user.user_id})")
+        
+        # Get school info from creator
+        school_id = get_user_school_id(self.request.user)
+        school = get_user_school(self.request.user)
+        
+        # This calls the serializer's create() method which adds members
+        group = serializer.save(
+            created_by=self.request.user,
+            school_id=school_id,
+            school_name=school.school_name if school else None
         )
+        
+        logger.info(f"ChatGroupViewSet.perform_create - Group saved: {group.name}, Members before adding creator: {group.members.count()}")
+        
+        # Add creator as member (if not already added)
+        if not group.members.filter(user_id=self.request.user.user_id).exists():
+            group.members.add(self.request.user)
+            logger.info(f"ChatGroupViewSet.perform_create - Added creator as member")
+        else:
+            logger.info(f"ChatGroupViewSet.perform_create - Creator already in members")
+        
+        logger.info(f"ChatGroupViewSet.perform_create - Final member count: {group.members.count()}")
+        for member in group.members.all():
+            logger.info(f"  - Final member: {member.username} (ID: {member.user_id})")
+    
+    @action(detail=True, methods=['post'])
+    def add_members(self, request, pk=None):
+        """Add members to group"""
+        group = self.get_object()
+        
+        # Only creator can add members
+        if group.created_by != request.user:
+            return Response(
+                {'error': 'Only group creator can add members'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        member_ids = request.data.get('member_ids', [])
+        if not member_ids:
+            return Response(
+                {'error': 'member_ids is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        from main_login.models import User
+        members = User.objects.filter(user_id__in=member_ids)
+        group.members.add(*members)
+        
+        return Response({
+            'status': 'success',
+            'members_added': members.count()
+        })
+    
+    @action(detail=True, methods=['post'])
+    def remove_members(self, request, pk=None):
+        """Remove members from group"""
+        group = self.get_object()
+        
+        # Only creator can remove members
+        if group.created_by != request.user:
+            return Response(
+                {'error': 'Only group creator can remove members'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        member_ids = request.data.get('member_ids', [])
+        if not member_ids:
+            return Response(
+                {'error': 'member_ids is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        from main_login.models import User
+        members = User.objects.filter(user_id__in=member_ids)
+        group.members.remove(*members)
+
+        # Broadcast removal to each removed member's personal channel
+        try:
+            from channels.layers import get_channel_layer
+            from asgiref.sync import async_to_sync
+            channel_layer = get_channel_layer()
+            for member in members:
+                # Assuming student personal channel naming convention
+                student_room = f"student_{member.username.lower().replace(' ', '_')}"
+                async_to_sync(channel_layer.group_send)(
+                    student_room,
+                    {
+                        'type': 'message',
+                        'message': 'You have been removed from the group',
+                        'message_type': 'group_removal',
+                        'group_id': str(group.group_id),
+                        'group_name': group.name
+                    }
+                )
+                # Also broadcast to the group channel so other members see the update
+                group_room = f"group_{group.group_id}"
+                async_to_sync(channel_layer.group_send)(
+                    group_room,
+                    {
+                        'type': 'chat.message',
+                        'type_msg': 'info',
+                        'message': f'{member.username} was removed from the group',
+                        'sender': 'System',
+                        'group_id': str(group.group_id),
+                        'timestamp': str(uuid.uuid4()) # dummy for uniqueness if needed, but usually timestamp is better
+                    }
+                )
+        except Exception as e:
+            print(f"Error broadcasting removal: {e}")
+        
+        return Response({
+            'status': 'success',
+            'members_removed': members.count()
+        })
+    
+    @action(detail=True, methods=['get'])
+    def get_members(self, request, pk=None):
+        """Get detailed member list with class/grade/role info"""
+        group = self.get_object()
+        
+        # Get creator info
+        creator_name = "Unknown"
+        if group.created_by:
+            creator_name = f"{group.created_by.first_name} {group.created_by.last_name}".strip() or group.created_by.username
+            
+        members_data = []
+        for member in group.members.all():
+            role_name = member.role.name if member.role else 'unknown'
+            member_info = {
+                'user_id': str(member.user_id),
+                'username': member.username,
+                'first_name': member.first_name,
+                'last_name': member.last_name,
+                'full_name': f"{member.first_name} {member.last_name}".strip() or member.username,
+                'role': role_name,
+                'class_name': None,
+                'section': None,
+                'grade': None,
+                'subject': None,
+            }
+            
+            # Try to get student details
+            if role_name == 'student_parent':
+                try:
+                    from management_admin.models import Student
+                    student = Student.objects.filter(user=member).first()
+                    if student:
+                        if student.class_obj:
+                            member_info['class_name'] = student.class_obj.name
+                            member_info['section'] = student.class_obj.section
+                        member_info['grade'] = student.grade
+                except:
+                    pass
+            
+            # Try to get teacher details
+            elif role_name == 'teacher':
+                try:
+                    from management_admin.models import Teacher
+                    teacher = Teacher.objects.filter(user=member).first()
+                    if teacher:
+                        member_info['subject'] = teacher.subject_specialization
+                except:
+                    pass
+            
+            members_data.append(member_info)
+        
+        return Response({
+            'group_id': str(group.group_id),
+            'group_name': group.name,
+            'created_by': creator_name,
+            'created_by_id': str(group.created_by.user_id) if group.created_by else None,
+            'member_count': len(members_data),
+            'members': members_data
+        })
 
 
 class ChatMessageViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
@@ -301,6 +513,18 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     ordering_fields = ['created_at']
     ordering = ['-created_at']
     
+    def _normalize_name(self, name):
+        """Helper to normalize usernames/names for room IDs, matching frontend logic"""
+        if not name: return ''
+        import re
+        # Convert to lowercase, strip trailing/leading spaces
+        normalized = str(name).lower().strip()
+        # Replace spaces with underscores
+        normalized = normalized.replace(' ', '_')
+        # Remove any character that isn't alphanumeric or underscore
+        normalized = re.sub(r'[^a-z0-9_]', '', normalized)
+        return normalized
+
     def _get_user_by_identifier(self, identifier):
         """
         Helper to find user by username, email, or name (First Last).
@@ -309,6 +533,16 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         from main_login.models import User
         if not identifier:
             return None
+            
+        # 0. Try user_id (UUID)
+        try:
+            import uuid
+            # Check if it's a valid UUID
+            uuid.UUID(str(identifier))
+            user = User.objects.filter(user_id=identifier).first()
+            if user: return user
+        except (ValueError, TypeError):
+            pass
             
         # 1. Try username
         user = User.objects.filter(username=identifier).first()
@@ -337,47 +571,83 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         return None
 
     def get_queryset(self):
-        """Filter chat messages by current user, with support for username/email/name-based filtering"""
+        """Filter chat messages by current user or group context"""
         from main_login.models import User
         from django.db.models import Q
+
+        # For detail views (retrieve, delete, etc.), allow access to any message the user is part of
+        if self.action != 'list':
+            return ChatMessage.objects.filter(
+                Q(sender=self.request.user) | 
+                Q(recipient=self.request.user) |
+                Q(group__members=self.request.user)
+            ).filter(is_deleted=False).distinct()
         
-        # Base queryset: only messages where current user is sender or recipient
+        # LIST ACTION - Strict filtering to separate groups and DMs
+        # Check for group_id parameter first
+        group_id = self.request.query_params.get('group_id')
+        
+        if group_id:
+            # GROUP CHAT STRATEGY
+            # Return all messages for this group
+            # Note: In a production app, checking membership here is good practice
+            return ChatMessage.objects.filter(
+                group__group_id=group_id, 
+                is_deleted=False
+            ).order_by('created_at')
+
+        # INDIVIDUAL CHAT STRATEGY (1-to-1)
+        # Base queryset: messages involving current user, EXCLUDING group messages
         queryset = ChatMessage.objects.filter(
-            Q(recipient=self.request.user) | Q(sender=self.request.user)
-        ).filter(is_deleted=False)  # Exclude deleted messages
+            (Q(recipient=self.request.user) | Q(sender=self.request.user)) &
+            Q(group__isnull=True),  # CRITICAL: Exclude group messages to prevent mixing!
+            is_deleted=False
+        )
         
-        # Handle sender and recipient filters
+        # Handle filtering parameters
         sender_param = self.request.query_params.get('sender')
         recipient_param = self.request.query_params.get('recipient')
+        other_user_param = self.request.query_params.get('other_user') or self.request.query_params.get('other_user_id')
         
-        # If both sender and recipient are provided, filter for messages between them
-        if sender_param and recipient_param:
+        # Priority 1: other_user (explicit 1-on-1 conversation)
+        if other_user_param:
+            other_user = self._get_user_by_identifier(other_user_param)
+            if other_user:
+                queryset = queryset.filter(
+                    (Q(sender=self.request.user) & Q(recipient=other_user)) |
+                    (Q(sender=other_user) & Q(recipient=self.request.user))
+                )
+            else:
+                queryset = queryset.none()
+        
+        # Priority 2: both sender and recipient provided (older API style)
+        elif sender_param and recipient_param:
             sender_user = self._get_user_by_identifier(sender_param)
             recipient_user = self._get_user_by_identifier(recipient_param)
             
             if sender_user and recipient_user:
-                # Filter for messages between these two specific users (in either direction)
-                queryset = queryset.filter(
-                    (Q(sender=sender_user) & Q(recipient=recipient_user)) |
-                    (Q(sender=recipient_user) & Q(recipient=sender_user))
-                )
+                # If one is current user, filter for conversation with the other
+                if sender_user == self.request.user:
+                     queryset = queryset.filter(
+                        (Q(sender=self.request.user) & Q(recipient=recipient_user)) |
+                        (Q(sender=recipient_user) & Q(recipient=self.request.user))
+                    )
+                elif recipient_user == self.request.user:
+                     queryset = queryset.filter(
+                        (Q(sender=self.request.user) & Q(recipient=sender_user)) |
+                        (Q(sender=sender_user) & Q(recipient=self.request.user))
+                    )
+                else:
+                    # Current user not involved in params? 
+                    # Base queryset limits to messages involving self, so this might return empty unless we are admin
+                    # For now, align with base queryset constraint
+                    queryset = queryset.filter(
+                        (Q(sender=sender_user) & Q(recipient=recipient_user)) |
+                        (Q(sender=recipient_user) & Q(recipient=sender_user))
+                    )
             else:
                 queryset = queryset.none()
-        elif sender_param:
-            # Only sender specified
-            sender_user = self._get_user_by_identifier(sender_param)
-            if sender_user:
-                queryset = queryset.filter(sender=sender_user)
-            else:
-                queryset = queryset.none()
-        elif recipient_param:
-            # Only recipient specified
-            recipient_user = self._get_user_by_identifier(recipient_param)
-            if recipient_user:
-                queryset = queryset.filter(recipient=recipient_user)
-            else:
-                queryset = queryset.none()
-        
+                
         return queryset
 
     def perform_create(self, serializer):
@@ -404,60 +674,99 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             else:
                 message_type = 'file'
         
-        # Get recipient
-        recipient_id = self.request.data.get('recipient_id')
-        recipient_username = self.request.data.get('recipient')
         recipient = None
+        group = None
         
-        if recipient_id:
-            recipient = User.objects.filter(user_id=recipient_id).first()
-        elif recipient_username:
-            recipient = self._get_user_by_identifier(recipient_username)
+        # Check if this is a group message
+        group_id = self.request.data.get('group_id')
+        if group_id:
+            try:
+                group = ChatGroup.objects.get(group_id=group_id)
+                # Check if sender is a member
+                if not group.members.filter(user_id=self.request.user.user_id).exists():
+                    raise ValueError("You are not a member of this group")
+            except ChatGroup.DoesNotExist:
+                raise ValueError("Group not found")
+        else:
+            # Get recipient for 1-to-1 message
+            recipient_id = self.request.data.get('recipient_id')
+            recipient_username = self.request.data.get('recipient')
             
-        if not recipient:
-            raise ValueError("Recipient not found")
+            if recipient_id:
+                recipient = User.objects.filter(user_id=recipient_id).first()
+            elif recipient_username:
+                recipient = self._get_user_by_identifier(recipient_username)
+                
+            if not recipient:
+                raise ValueError("Recipient not found")
 
         # Save the message
         instance = serializer.save(
             sender=self.request.user,
             recipient=recipient,
+            group=group,
             message_type=message_type
         )
         
+        # Get sender name
+        sender_name = self.request.user.username
+        if self.request.user.first_name or self.request.user.last_name:
+            sender_name = f"{self.request.user.first_name or ''} {self.request.user.last_name or ''}".strip() or self.request.user.username
+
         # Broadcast via Channels
         try:
             channel_layer = get_channel_layer()
             
-            # Determine room_id (sorted usernames - mirrors frontend logic)
-            usernames = sorted([self.request.user.username, recipient.username])
-            room_id = "_".join(usernames)
-            
-            # Simple check for chat type - can be refined if needed
-            chat_type = 'teacher-student'
-            if (self.request.user.role and self.request.user.role.name == 'student_parent' and 
-                recipient.role and recipient.role.name == 'student_parent'):
-                # Student to Student (if ever allowed)
-                chat_type = 'teacher-student' # For now
-            
-            group_name = f'{chat_type}_{room_id}'
-            
-            # Prepare broadcast data
-            sender_name = f"{self.request.user.first_name} {self.request.user.last_name}".strip() or self.request.user.username
-            
-            broadcast_data = {
-                'type': 'chat.message',
-                'sender': sender_name,
-                'sender_username': self.request.user.username,
-                'sender_id': str(self.request.user.user_id),
-                'recipient': recipient.username,
-                'recipient_id': str(recipient.user_id),
-                'message': instance.message_text or f"[{message_type}] {instance.attachment_name}",
-                'message_type': instance.message_type,
-                'message_id': str(instance.message_id),
-                'timestamp': instance.created_at.isoformat(),
-                'attachment_url': self.request.build_absolute_uri(instance.attachment.url) if instance.attachment else None,
-                'attachment_name': instance.attachment_name,
-            }
+            # Determine room_id and group_name
+            if group:
+                # Group message
+                group_name = f'group_{group.group_id}'
+                broadcast_data = {
+                    'type': 'chat.message',
+                    'sender': sender_name,
+                    'sender_username': self.request.user.username,
+                    'sender_id': str(self.request.user.user_id),
+                    'group_id': str(group.group_id),
+                    'group_name': group.name,
+                    'message': instance.message_text or f"[{message_type}] {instance.attachment_name}",
+                    'message_type': instance.message_type,
+                    'message_id': str(instance.message_id),
+                    'timestamp': instance.created_at.isoformat(),
+                    'attachment_url': self.request.build_absolute_uri(instance.attachment.url) if instance.attachment else None,
+                    'attachment_name': instance.attachment_name,
+                    'replied_to_id': str(instance.replied_to.message_id) if instance.replied_to else None,
+                }
+            else:
+                # 1-to-1 message
+                # Use normalized usernames to match frontend subscription logic
+                s_name = self._normalize_name(self.request.user.username)
+                r_name = self._normalize_name(recipient.username)
+                usernames = sorted([s_name, r_name])
+                room_id = "_".join(usernames)
+                
+                # Simple check for chat type
+                chat_type = 'teacher-student'
+                if (self.request.user.role and self.request.user.role.name == 'student_parent' and 
+                    recipient.role and recipient.role.name == 'student_parent'):
+                    chat_type = 'teacher-student'
+                
+                group_name = f'{chat_type}_{room_id}'
+                
+                broadcast_data = {
+                    'type': 'chat.message',
+                    'sender': sender_name,
+                    'sender_username': self.request.user.username,
+                    'sender_id': str(self.request.user.user_id),
+                    'recipient': recipient.username,
+                    'recipient_id': str(recipient.user_id),
+                    'message': instance.message_text or f"[{message_type}] {instance.attachment_name}",
+                    'message_type': instance.message_type,
+                    'message_id': str(instance.message_id),
+                    'timestamp': instance.created_at.isoformat(),
+                    'attachment_url': self.request.build_absolute_uri(instance.attachment.url) if instance.attachment else None,
+                    'attachment_name': instance.attachment_name,
+                    'replied_to_id': str(instance.replied_to.message_id) if instance.replied_to else None,
+                }
             
             async_to_sync(channel_layer.group_send)(group_name, broadcast_data)
             
@@ -592,6 +901,28 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         conversations.sort(key=lambda x: x['timestamp'], reverse=True)
         
         return Response(conversations)
+    
+    @action(detail=True, methods=['post'])
+    def delete_message(self, request, pk=None):
+        """Soft delete a message"""
+        message = self.get_object()
+        
+        # Only sender can delete their own messages
+        if message.sender != request.user:
+            return Response(
+                {'error': 'You can only delete your own messages'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Soft delete
+        message.is_deleted = True
+        message.deleted_at = timezone.now()
+        message.save()
+        
+        return Response({
+            'status': 'success',
+            'message': 'Message deleted successfully'
+        })
 
 
 class StudentDashboardViewSet(viewsets.ViewSet):

@@ -36,3 +36,4 @@ Future<void> performDownload(String url, String fileName) async {
     html.window.open(url, "_blank");
   }
 }
+

@@ -691,3 +691,4 @@ class _QuickActionsPanel extends StatelessWidget {
     );
   }
 }
+

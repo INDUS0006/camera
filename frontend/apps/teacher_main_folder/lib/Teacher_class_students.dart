@@ -649,3 +649,4 @@ class StudentCard extends StatelessWidget {
     );
   }
 }
+

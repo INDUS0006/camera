@@ -1396,3 +1396,4 @@ class _UnifiedSidebarNavItemState extends State<UnifiedSidebarNavItem> {
     );
   }
 }
+

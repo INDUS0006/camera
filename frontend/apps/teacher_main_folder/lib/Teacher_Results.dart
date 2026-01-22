@@ -155,7 +155,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
 
   // ignore: unused_element
   static String _getTodayDate() {
-    return DateTime.now().toIso8601String().split('T').first;
+    return DateTime.now().toUtc().toIso8601String().split('T').first;
   }
 
   // --- Utility Functions ---
@@ -1328,3 +1328,4 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     );
   }
 }
+

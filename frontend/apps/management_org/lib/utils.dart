@@ -31,3 +31,4 @@ String formatTimeWith24h(BuildContext context, dynamic time) {
 
   return '$formatted12h ($formatted24h)';
 }
+

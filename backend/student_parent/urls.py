@@ -13,6 +13,7 @@ router.register(r'notifications', views.NotificationViewSet, basename='notificat
 router.register(r'fees', views.FeeViewSet, basename='fee')
 router.register(r'communications', views.CommunicationViewSet, basename='communication')
 router.register(r'chat-messages', views.ChatMessageViewSet, basename='chatmessage')
+router.register(r'chat-groups', views.ChatGroupViewSet, basename='chatgroup')
 router.register(r'dashboard', views.StudentDashboardViewSet, basename='dashboard')
 
 urlpatterns = [

@@ -1146,3 +1146,4 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
     );
   }
 }
+
