@@ -882,8 +882,8 @@ class _StudentCommunicationScreenState extends State<StudentCommunicationScreen>
     }
     
     // Check if it's the current user
-    if (message.senderId == widget.studentUserId) {
-      return widget.studentName;
+    if (message.senderId == _currentStudentUserId) {
+      return _currentStudentName ?? "You";
     }
     
     return "Unknown";
