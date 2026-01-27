@@ -19,11 +19,11 @@ class _AddEventPageState extends State<AddEventPage> {
   final _organizerController = TextEditingController();
   final _participantsController = TextEditingController();
   final _descriptionController = TextEditingController();
+  final _timeController = TextEditingController();
 
   String? _selectedCategory;
-
-  
-  // New DateTime variables
+  String _selectedStatus = 'Upcoming';
+  DateTime? _selectedDate;
   DateTime? _startDatetime;
   DateTime? _endDatetime;
 
@@ -36,7 +36,12 @@ class _AddEventPageState extends State<AddEventPage> {
     'Other',
   ];
 
-
+  final List<String> _statuses = [
+    'Upcoming',
+    'Completed',
+    'Cancelled',
+    'Postponed',
+  ];
 
   bool _isSubmitting = false;
   bool _showSuccess = false;
@@ -52,8 +57,8 @@ class _AddEventPageState extends State<AddEventPage> {
         location: _locationController.text,
         organizer: _organizerController.text,
         participants: _participantsController.text,
-
-        description: _descriptionController.text,
+        status: _selectedStatus, // Include the status field from gudisa
+      description: _descriptionController.text,
       );
 
   @override
@@ -224,14 +229,14 @@ class _AddEventPageState extends State<AddEventPage> {
                       label: 'Start (Preview)', 
                       value: _startDatetime != null ? DateFormat('yyyy-MM-dd HH:mm').format(_startDatetime!) : '-'
                     ),
-                     _PreviewRow(
+                    _PreviewRow(
                       label: 'End (Preview)', 
                       value: _endDatetime != null ? DateFormat('yyyy-MM-dd HH:mm').format(_endDatetime!) : '-'
                     ),
                     _PreviewRow(label: 'Location', value: data.location),
                     _PreviewRow(label: 'Organizer', value: data.organizer),
                     _PreviewRow(label: 'Participants', value: data.participants),
-
+                    _PreviewRow(label: 'Status', value: data.status), 
                     _PreviewRow(label: 'Description', value: data.description),
                     const SizedBox(height: 20),
                     Align(
@@ -568,7 +573,23 @@ class _AddEventPageState extends State<AddEventPage> {
                                               ),
                                             ),
                                           ),
-
+                                          // STATUS
+                                          SizedBox(
+                                            width: isTwoColumns
+                                                ? (constraints.maxWidth - 30) / 2
+                                                : constraints.maxWidth,
+                                            child: _LabeledField(
+                                              label: 'Status',
+                                              child: DropdownButtonFormField<String>(
+                                                value: _selectedStatus,
+                                                items: _statuses
+                                                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                                    .toList(),
+                                                onChanged: (v) => setState(() => _selectedStatus = v!),
+                                                decoration: _inputDecoration(hint: 'Select Status'),
+                                              ),
+                                            ),
+                                          ),
                                           // DESCRIPTION
                                           SizedBox(
                                             width: constraints.maxWidth,
@@ -893,7 +914,7 @@ class EventPreviewData {
   final String? location;
   final String? organizer;
   final String? participants;
-
+  final String? status;
   final String? description;
 
   const EventPreviewData({
@@ -904,7 +925,7 @@ class EventPreviewData {
     required this.location,
     required this.organizer,
     required this.participants,
-
+    required this.status,
     required this.description,
   });
 }

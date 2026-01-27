@@ -1,14 +1,18 @@
-class _EditExamDialog extends StatefulWidget {
+import 'package:flutter/material.dart';
+import '../models/examination.dart';
+import 'add_exam_section.dart';
+
+class EditExamDialog extends StatefulWidget {
   final Examination exam;
   final Function(int, Map<String, dynamic>) onUpdate;
 
-  const _EditExamDialog({required this.exam, required this.onUpdate});
+  const EditExamDialog({required this.exam, required this.onUpdate});
 
   @override
-  State<_EditExamDialog> createState() => _EditExamDialogState();
+  State<EditExamDialog> createState() => _EditExamDialogState();
 }
 
-class _EditExamDialogState extends State<_EditExamDialog> {
+class _EditExamDialogState extends State<EditExamDialog> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _titleController;
   late TextEditingController _subjectController;
@@ -115,7 +119,7 @@ class _EditExamDialogState extends State<_EditExamDialog> {
         width: 600,
         height: 700, // Fixed height or flexible
           child: SingleChildScrollView(
-            child: _AddExamSection(
+            child: AddExamSection(
               title: '✏️ Edit Examination',
               buttonLabel: 'Update Examination',
               formKey: _formKey,

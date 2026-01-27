@@ -40,37 +40,28 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
   final _nationalityController = TextEditingController();
   final _subjectSpecializationController = TextEditingController();
   final _emergencyContactController = TextEditingController();
+
+
+  String? _gender;
+  String? _bloodGroup;
+  DateTime? _dob;
+
   final _emergencyContactRelationController = TextEditingController();
   final _salaryController = TextEditingController();
   final _experienceController = TextEditingController();
 
-  List<Map<String, dynamic>> _departments = [];
-  bool _isLoadingDepartments = false;
-  String? _gender;
-  String? _bloodGroup;
+
+  DateTime? _joiningDate;
+  Uint8List? _photoBytes;
+  
   bool _isClassTeacher = false;
   String? _classTeacherClass;
   String? _classTeacherGrade;
-  
-  // Default department names (from old designation dropdown)
-  static const List<String> _defaultDepartmentNames = [
-    'Mathematics',
-    'Physics',
-    'Chemistry',
-    'Biology',
-    'English',
-    'History',
-    'Geography',
-    'Computer Science',
-    'Art',
-    'Music',
-    'Principal',
-    'Vice Principal',
-    'Coordinator',
+  bool _isLoadingDepartments = true;
+  List<Map<String, dynamic>> _departments = [];
+  final List<String> _defaultDepartmentNames = [
+    'Science', 'Mathematics', 'English', 'History', 'Geography', 'Computer Science'
   ];
-  DateTime? _dob;
-  DateTime? _joiningDate;
-  Uint8List? _photoBytes;
 
   bool _isSubmitting = false;
   bool _showSuccess = false;
@@ -86,6 +77,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
         mobileNo: _mobileNoController.text,
         email: _emailController.text,
         address: _addressController.text,
+
         subjectSpecialization: _subjectSpecializationController.text,
       );
 

@@ -422,15 +422,20 @@ class NewAdmission(models.Model):
         ('Other', 'Other'),
     ]
     
+    GRADE_CHOICES = [
+        ('A', 'A'),
+        ('B', 'B'),
+        ('C', 'C'),
+        ('D', 'D'),
+    ]
+    
     # Same fields as Student model
     student_name = models.CharField(max_length=255)
     parent_name = models.CharField(max_length=255)
     date_of_birth = models.DateField()
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES)
     applying_class = models.CharField(max_length=50)
-    
-    # section field (formerly grade)
-    section = models.CharField(max_length=50, null=True, blank=True, help_text="Section/Grade of the student")
+    section = models.CharField(max_length=1, choices=GRADE_CHOICES, null=True, blank=True, help_text="Section of the student (A, B, C, or D)")
     address = models.TextField(default="Address not provided")
     category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='General')
     
@@ -846,7 +851,7 @@ class Fee(models.Model):
     student_name = models.CharField(max_length=255, blank=True, help_text='Student name (auto-populated from student)')
     applying_class = models.CharField(max_length=50, blank=True, help_text='Student class (auto-populated from student)')
     fee_type = models.CharField(max_length=50, choices=FEE_TYPE_CHOICES, default='tuition')
-    section = models.CharField(max_length=50, blank=True, null=True, help_text='Section of the student (e.g., A, B, Lotus)')
+    section = models.CharField(max_length=50, help_text='Section of the student (A, B, C, D)')
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, help_text='Total amount of the fee')
     frequency = models.CharField(max_length=20, choices=FREQUENCY_CHOICES, default='monthly')
     due_date = models.DateField()
@@ -1248,7 +1253,7 @@ class Event(models.Model):
         db_table = 'events'
         verbose_name = 'Event'
         verbose_name_plural = 'Events'
-        ordering = ['-created_at']
+        ordering = ['-start_datetime', '-created_at']
 
 
 class Award(models.Model):

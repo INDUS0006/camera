@@ -4,12 +4,11 @@ Serializers for teacher app
 from rest_framework import serializers
 from .models import (
     Class, ClassStudent, Attendance, Assignment,
-    Exam, Grade, Timetable, StudyMaterial
+    Exam, Grade, Timetable, StudyMaterial, Project, StudentProject, Task, Homework
 )
 from main_login.serializer_mixins import SchoolIdMixin
 from management_admin.serializers import TeacherSerializer, StudentSerializer, DepartmentSerializer
 from management_admin.models import Teacher
-
 
 class ClassSerializer(SchoolIdMixin, serializers.ModelSerializer):
     """Serializer for Class model"""
@@ -154,3 +153,99 @@ class StudyMaterialSerializer(SchoolIdMixin, serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
+
+class ProjectSerializer(SchoolIdMixin, serializers.ModelSerializer):
+    """Serializer for Project model"""
+    id = serializers.IntegerField(read_only=True)
+    school_id = serializers.CharField(read_only=True)
+    teacher = TeacherSerializer(read_only=True)
+    class_obj = serializers.PrimaryKeyRelatedField(queryset=Class.objects.all(), required=False, allow_null=True)
+    
+    class Meta:
+        model = Project
+        fields = [
+            'id', 'school_id', 'class_obj', 'teacher', 'title', 'subject',
+            'description', 'due_date', 'file', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def to_representation(self, instance):
+        response = super().to_representation(instance)
+        if instance.class_obj:
+            response['class_obj'] = ClassSerializer(instance.class_obj).data
+        else:
+            response['class_obj'] = None
+        return response
+
+
+class StudentProjectSerializer(SchoolIdMixin, serializers.ModelSerializer):
+    """Serializer for StudentProject model"""
+    project = ProjectSerializer(read_only=True)
+    student = StudentSerializer(read_only=True)
+    
+    class Meta:
+        model = StudentProject
+        fields = [
+            'id', 'school_id', 'project', 'student', 'status', 'progress',
+            'submission_date', 'grade', 'feedback'
+        ]
+        read_only_fields = ['id']
+
+
+class TaskSerializer(SchoolIdMixin, serializers.ModelSerializer):
+    """Serializer for Task model"""
+    teacher = TeacherSerializer(read_only=True)
+    class_obj = serializers.PrimaryKeyRelatedField(queryset=Class.objects.all(), required=False, allow_null=True)
+    
+    class Meta:
+        model = Task
+        fields = [
+            'id', 'school_id', 'class_obj', 'teacher', 'title', 'description',
+            'category', 'priority', 'due_date', 'subject', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def to_representation(self, instance):
+        response = super().to_representation(instance)
+        if instance.class_obj:
+            response['class_obj'] = ClassSerializer(instance.class_obj).data
+        else:
+            response['class_obj'] = None
+        return response
+
+class HomeworkSerializer(SchoolIdMixin, serializers.ModelSerializer):
+    """Serializer for Homework model"""
+    teacher = TeacherSerializer(read_only=True)
+    class_id = serializers.PrimaryKeyRelatedField(
+        queryset=Class.objects.all(), source='class_obj', write_only=True, required=False, allow_null=True
+    )
+    class_obj = ClassSerializer(read_only=True)
+    
+    class Meta:
+        model = Homework
+        fields = [
+            'id', 'school_id', 'class_obj', 'class_id', 'teacher', 'title', 
+            'subject', 'description', 'assigned_date', 'due_date', 
+            'priority', 'is_completed', 'created_at', 'updated_at',
+            'target_class', 'target_section'
+        ]
+        read_only_fields = ['id', 'school_id', 'teacher', 'created_at', 'updated_at']
+
+    def to_representation(self, instance):
+        response = super().to_representation(instance)
+        if instance.class_obj:
+            response['class_obj'] = ClassSerializer(instance.class_obj).data
+        else:
+            response['class_obj'] = None
+        return response
+
+    def create(self, validated_data):
+        # Auto-assign teacher
+        user = self.context['request'].user
+        try:
+            teacher = Teacher.objects.get(user=user)
+            validated_data['teacher'] = teacher
+        except Teacher.DoesNotExist:
+            raise serializers.ValidationError("Teacher profile not found for current user")
+            
+        return super().create(validated_data)

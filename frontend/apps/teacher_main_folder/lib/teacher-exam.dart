@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'teacher-profile.dart';
+
 import '../services/api_service.dart' as api;
 
 // --- Constants (Your Data) ---
@@ -373,45 +373,53 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
   // UPDATED: Stat Card with White Background and Blue Top Border
   Widget _buildStatCard(String label, int number, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 15.0, horizontal: 10.0),
       decoration: BoxDecoration(
-        color: Colors.white, // White Background
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
-        // Subtle shadow to make the white card pop
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.15),
+            color: Colors.black.withOpacity(0.04),
             blurRadius: 8,
-            offset: const Offset(0, 4),
+            offset: const Offset(0, 2),
           ),
         ],
-        // Top Border Blue
-        border: const Border(
-          top: BorderSide(
-            color: Color(0xFF667eea), // Theme Blue
-            width: 4.0,
-          ),
-        ),
       ),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(
-            number.toString(),
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w900,
-              color: color, // Keep the specific stats color for the number
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: const BoxDecoration(
+              color: Color(0xFF667eea),
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(12),
+                topRight: Radius.circular(12),
+              ),
             ),
           ),
-          const SizedBox(height: 5),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Colors.grey[700], // Grey text for contrast on white
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  number.toString(),
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

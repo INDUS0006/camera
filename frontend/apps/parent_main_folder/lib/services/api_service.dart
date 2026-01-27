@@ -4,27 +4,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 
 class ApiService {
+
   static const baseUrl = 'http://localhost:8000/api';
-    /// Fetch bus details for a student by student ID
-    static Future<Map<String, dynamic>?> fetchStudentBusDetails(String studentId) async {
-      final headers = await _getAuthHeaders();
-      final resp = await http.get(
-        Uri.parse('http://localhost:8000/api/management-admin/student/$studentId/bus-details/'),
-        headers: headers,
-      );
-      if (resp.statusCode == 200) {
-        return jsonDecode(resp.body) as Map<String, dynamic>;
-      }
-      return null;
+  
+  /// Fetch bus details for a student by student ID
+  static Future<Map<String, dynamic>?> fetchStudentBusDetails(String studentId) async {
+    final headers = await _getAuthHeaders();
+    final resp = await http.get(
+      Uri.parse('$baseUrl/management-admin/student/$studentId/bus-details/'),
+      headers: headers,
+    );
+    if (resp.statusCode == 200) {
+      return jsonDecode(resp.body) as Map<String, dynamic>;
     }
-  static const _base = 'http://localhost:8000/api/management-admin';
+    return null;
+  }
+
+  static const _base = '$baseUrl/management-admin';
   static const teachersEndpoint = '$_base/teachers/';
   static const studentsEndpoint = '$_base/students/';
-  static const communicationsEndpoint = 'http://localhost:8000/api/student-parent/communications/';
-  static const chatMessagesEndpoint = 'http://localhost:8000/api/student-parent/chat-messages/';
-  static const parentBase = 'http://localhost:8000/api/student-parent';
+  static const communicationsEndpoint = '$baseUrl/student-parent/communications/';
+  static const chatMessagesEndpoint = '$baseUrl/student-parent/chat-messages/';
+  static const parentBase = '$baseUrl/student-parent';
   static const parentEndpoint = '$parentBase/parent/';
-  static const teacherBase = 'http://localhost:8000/api/teacher';
+  static const teacherBase = '$baseUrl/teacher';
 
   static Future<List<dynamic>> fetchTeacherClasses() async {
     final headers = await _getAuthHeaders();
@@ -402,6 +405,49 @@ class ApiService {
     } catch (e) {
       print('Exception fetching activities: $e');
       return null;
+    }
+  }
+
+  /// Fetch homework for a student
+  static Future<List<dynamic>?> fetchHomework({String? studentId}) async {
+    try {
+      final headers = await _getAuthHeaders();
+      String url = '$parentBase/dashboard/homework/';
+      if (studentId != null && studentId.isNotEmpty) {
+        url += '?student_id=$studentId';
+      }
+      
+      print('Fetching homework: $url');
+      final resp = await http.get(Uri.parse(url), headers: headers);
+      
+      if (resp.statusCode == 200) {
+        return jsonDecode(resp.body) as List<dynamic>;
+      } else {
+        print('Error fetching homework: ${resp.body}');
+      }
+      return null;
+    } catch (e) {
+      print('Exception fetching homework: $e');
+      return null;
+    }
+  }
+  static Future<http.Response> authenticatedRequest(String endpoint, {String method = 'GET', Map<String, dynamic>? body}) async {
+    final headers = await _getAuthHeaders();
+    final urlStr = endpoint.startsWith('http') ? endpoint : '$baseUrl/$endpoint';
+    final url = Uri.parse(urlStr);
+    
+    switch (method.toUpperCase()) {
+      case 'POST':
+        return await http.post(url, headers: headers, body: jsonEncode(body));
+      case 'PUT':
+        return await http.put(url, headers: headers, body: jsonEncode(body));
+      case 'PATCH':
+        return await http.patch(url, headers: headers, body: jsonEncode(body));
+      case 'DELETE':
+        return await http.delete(url, headers: headers);
+      case 'GET':
+      default:
+        return await http.get(url, headers: headers);
     }
   }
 }

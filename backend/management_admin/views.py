@@ -34,9 +34,7 @@ from .serializers import (
 # Import Timetable model and serializer from teacher app
 from teacher.models import Timetable
 from teacher.serializers import TimetableSerializer
-
-
-from main_login.permissions import IsManagementAdmin
+from main_login.permissions import IsManagementAdmin, IsFinancial, IsReadOnly
 from main_login.mixins import SchoolFilterMixin
 from main_login.utils import get_user_school_id
 from django.conf import settings
@@ -82,9 +80,8 @@ class TeacherViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         # Changed: Require authentication for list/retrieve to enable school filtering
         if self.action in ['list', 'retrieve']:
             return [IsAuthenticated()]  # Changed from AllowAny() to ensure school filtering
-        if self.action in ['create', 'destroy']:
-            return [AllowAny()]  # Keep AllowAny for create/destroy if needed
-        return [IsAuthenticated(), IsManagementAdmin()]
+        # Default: IsAuthenticated and (IsManagementAdmin or IsFinancial+ReadOnly)
+        return [IsAuthenticated(), (IsManagementAdmin | (IsFinancial & IsReadOnly))()]
     
     def perform_create(self, serializer):
         """Override to ensure school_id is set correctly when creating teachers"""
@@ -271,9 +268,8 @@ class StudentViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         # Changed: Require authentication for list/retrieve to enable school filtering
         if self.action in ['list', 'retrieve']:
             return [IsAuthenticated()]  # Changed from AllowAny() to ensure school filtering
-        if self.action in ['create', 'destroy']:
-            return [AllowAny()]  # Keep AllowAny for create/destroy if needed
-        return [IsAuthenticated(), IsManagementAdmin()]
+        # Default: IsAuthenticated and (IsManagementAdmin or IsFinancial+ReadOnly)
+        return [IsAuthenticated(), (IsManagementAdmin | (IsFinancial & IsReadOnly))()]
     
     def get_queryset(self):
         """
@@ -376,7 +372,7 @@ class NewAdmissionViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for New Admission management"""
     queryset = NewAdmission.objects.all()
     serializer_class = NewAdmissionSerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['status', 'applying_class', 'category', 'gender', 'student_id']
     search_fields = ['student_name', 'parent_name', 'parent_phone', 'email', 'admission_number', 'student_id']
@@ -626,7 +622,7 @@ class NewAdmissionViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
 
 class DashboardViewSet(viewsets.ViewSet):
     """ViewSet for Dashboard data"""
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | IsFinancial]
     
     @action(detail=False, methods=['get'])
     def stats(self, request):
@@ -646,11 +642,42 @@ class DashboardViewSet(viewsets.ViewSet):
         })
 
 
+from main_login.models import User
+from main_login.serializers import UserSerializer
+
+class FinancialUserViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
+    """ViewSet to list financial users"""
+    queryset = User.objects.filter(role__name='financial', is_active=True)
+    serializer_class = UserSerializer
+    permission_classes = [IsAuthenticated]
+    pagination_class = None
+    
+    def get_queryset(self):
+        """Override to ensure fresh data and filter by school"""
+        queryset = User.objects.filter(role__name='financial', is_active=True)
+        
+        if not self.request.user.is_authenticated:
+            return queryset.none()
+            
+        # Check if user is super admin
+        if hasattr(self.request.user, 'role') and self.request.user.role:
+            if self.request.user.role.name == 'super_admin':
+                return queryset
+        
+        # Get school_id from mixin
+        school_id = self.get_school_id()
+        if school_id:
+            return queryset.filter(school_id=school_id)
+            
+        return queryset.none()
+
+
+
 class ExaminationManagementViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for Examination Management"""
     queryset = Examination_management.objects.all()
     serializer_class = ExaminationManagementSerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['Exam_Type', 'Exam_Status']
     search_fields = ['Exam_Title', 'Exam_Description', 'Exam_Location']
@@ -658,28 +685,26 @@ class ExaminationManagementViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     ordering = ['-Exam_Created_At']
     
     def get_permissions(self):
-        """Allow read/create/update/delete without auth for development - can be adjusted"""
-        if self.action in ['list', 'retrieve', 'create', 'update', 'partial_update', 'destroy']:
-            return [AllowAny()]
-        return [IsAuthenticated(), IsManagementAdmin()]
+        if self.action in ['create', 'update', 'partial_update', 'destroy']:
+             return [IsAuthenticated(), (IsManagementAdmin | (IsFinancial & IsReadOnly))()]
+        return [IsAuthenticated(), (IsManagementAdmin | (IsFinancial & IsReadOnly))()]
 
 
 class FeeViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for Fee Management"""
     queryset = Fee.objects.select_related('student').prefetch_related('payment_history').all()
     serializer_class = FeeSerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | IsFinancial]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['fee_type', 'status', 'frequency', 'section', 'student']
     search_fields = ['student__student_name', 'description', 'fee_type']
     ordering_fields = ['due_date', 'created_at', 'total_amount']
     ordering = ['-due_date']
     
+    # permission_classes defined above is sufficient: [IsAuthenticated, IsManagementAdmin | IsFinancial]
+
     def get_permissions(self):
-        """Allow read/create/update/delete without auth for development - can be adjusted"""
-        if self.action in ['list', 'retrieve', 'create', 'update', 'partial_update', 'destroy']:
-            return [AllowAny()]
-        return [IsAuthenticated(), IsManagementAdmin()]
+        return [IsAuthenticated(), (IsManagementAdmin | IsFinancial)()]
     
     def get_queryset(self):
         """Override to ensure school_id filtering is applied"""
@@ -1165,7 +1190,7 @@ class BusViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for Bus management"""
     queryset = Bus.objects.all()
     serializer_class = BusSerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     lookup_field = 'bus_number'  # Use bus_number as primary key for lookups
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['school', 'bus_type', 'is_active']
@@ -1219,7 +1244,7 @@ class BusStopViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for BusStop management"""
     queryset = BusStop.objects.all()
     serializer_class = BusStopSerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     lookup_field = 'stop_id'  # Explicitly set lookup field to stop_id (CharField: busnumber_stopnumber)
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['route_type']  # Removed 'bus' from here, will handle manually
@@ -1309,7 +1334,7 @@ class BusStopStudentViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for BusStopStudent management"""
     queryset = BusStopStudent.objects.all()
     serializer_class = BusStopStudentSerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['bus_stop', 'student']
     search_fields = ['student_name', 'student_id_string', 'student__student_id', 'student__student_name']
@@ -1431,7 +1456,7 @@ class BusStopStudentViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
 
 class SchoolViewSet(viewsets.ViewSet):
     """ViewSet for getting current user's school"""
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     
     @action(detail=False, methods=['get'], url_path='current')
     def current(self, request):
@@ -1529,18 +1554,18 @@ class EventViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for Event management"""
     queryset = Event.objects.all()
     serializer_class = EventSerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['category', 'status', 'start_datetime', 'end_datetime']
+    filterset_fields = ['category', 'status', 'date']
     search_fields = ['name', 'location', 'organizer', 'description']
-    ordering_fields = ['start_datetime', 'created_at', 'name']
-    ordering = ['-start_datetime', '-created_at']
+    ordering_fields = ['date', 'created_at', 'name']
+    ordering = ['-date', '-created_at']
     
     def get_permissions(self):
         """Allow read/create/update/delete without auth for development - can be adjusted"""
         if self.action in ['list', 'retrieve', 'create', 'update', 'partial_update', 'destroy']:
             return [AllowAny()]
-        return [IsAuthenticated(), IsManagementAdmin()]
+        return [IsAuthenticated(), IsManagementAdmin | (IsFinancial & IsReadOnly)]
     
     def create(self, request, *args, **kwargs):
         """Override create to automatically get school from logged-in user if not provided"""
@@ -1708,7 +1733,7 @@ class DepartmentViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for Department management"""
     queryset = Department.objects.all()
     serializer_class = DepartmentSerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['name', 'code']
     search_fields = ['name', 'code', 'head_name', 'email']
@@ -1718,7 +1743,7 @@ class DepartmentViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve', 'create', 'update', 'partial_update', 'destroy']:
             return [AllowAny()]
-        return [IsAuthenticated(), IsManagementAdmin()]
+        return [IsAuthenticated(), IsManagementAdmin | (IsFinancial & IsReadOnly)]
 
     def perform_create(self, serializer):
         """Set school reference when creating department"""
@@ -1741,7 +1766,7 @@ class CampusFeatureViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for CampusFeature management"""
     queryset = CampusFeature.objects.all()
     serializer_class = CampusFeatureSerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['category', 'status']
     search_fields = ['name', 'description', 'location']
@@ -1751,7 +1776,7 @@ class CampusFeatureViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve', 'create', 'update', 'partial_update', 'destroy']:
             return [AllowAny()]
-        return [IsAuthenticated(), IsManagementAdmin()]
+        return [IsAuthenticated(), IsManagementAdmin | (IsFinancial & IsReadOnly)]
 
     def perform_create(self, serializer):
         """Set school reference when creating campus feature"""
@@ -1774,7 +1799,7 @@ class AwardViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for Award management"""
     queryset = Award.objects.all()
     serializer_class = AwardSerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['category', 'level', 'date']
     search_fields = ['title', 'recipient', 'description']
@@ -1785,7 +1810,7 @@ class AwardViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         """Allow read/create/update/delete without auth for development - can be adjusted"""
         if self.action in ['list', 'retrieve', 'create', 'update', 'partial_update', 'destroy']:
             return [AllowAny()]
-        return [IsAuthenticated(), IsManagementAdmin()]
+        return [IsAuthenticated(), IsManagementAdmin | (IsFinancial & IsReadOnly)]
     
     def perform_create(self, serializer):
         """Set school_id when creating award"""
@@ -1874,7 +1899,7 @@ class ActivityViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for Activity management"""
     queryset = Activity.objects.all()
     serializer_class = ActivitySerializer
-    permission_classes = [IsAuthenticated, IsManagementAdmin]
+    permission_classes = [IsAuthenticated, IsManagementAdmin | (IsFinancial & IsReadOnly)]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['category', 'status', 'start_date', 'end_date']
     search_fields = ['name', 'instructor', 'location', 'description']
@@ -1885,46 +1910,25 @@ class ActivityViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         """Allow read/create/update/delete without auth for development - can be adjusted"""
         if self.action in ['list', 'retrieve', 'create', 'update', 'partial_update', 'destroy']:
             return [AllowAny()]
-        return [IsAuthenticated(), IsManagementAdmin()]
+        return [IsAuthenticated(), IsManagementAdmin | (IsFinancial & IsReadOnly)]
 
     def perform_create(self, serializer):
         """Set school reference when creating activity"""
-        school_id = self.get_school_id()
-        school_instance = None
+        activity = serializer.save()
         
+        school_id = self.get_school_id()
         if school_id:
             from super_admin.models import School
+            # Create a separate update query to set the foreign key directly by ID
+            # This avoids needing to fetch the School object if we only have the ID
+            Activity.objects.filter(pk=activity.pk).update(school_id=school_id)
+            
+            # Try to set school_name as well if possible
             try:
-                school_instance = School.objects.get(school_id=school_id)
+                school = School.objects.get(school_id=school_id)
+                Activity.objects.filter(pk=activity.pk).update(school_name=school.school_name)
             except School.DoesNotExist:
-                # Fallback for dev/testing if possible, or fail gracefully
-                # If we are strictly checking, this should maybe raise an error
-                # But to maintain current loose behavior (AllowAny), we'll try to proceed
-                # though it will likely fail if model enforces school=Required.
                 pass
-        
-        # If no school found but user is authenticated validation error might be better
-        if not school_instance and self.request.user.is_authenticated:
-             # Try to find any school (fallback - dangerous but might be existing logic intent)
-             # Better: log warning.
-             pass
-
-        # We MUST provide 'school' to save() if the model requires it.
-        # Use a fallback mock school or handle error if allowed.
-        # Assuming for now for 'AllowAny' devs usage, we might need a default school.
-        if not school_instance:
-             from super_admin.models import School
-             school_instance = School.objects.first() # FAIL SAFE for dev
-
-        # Now save with school instance
-        activity = serializer.save(school=school_instance)
-        
-        # We still update the denormalized fields just in case
-        if school_instance:
-             Activity.objects.filter(pk=activity.pk).update(
-                 school_id=school_instance.school_id,
-                 school_name=school_instance.school_name
-             )
 
     def perform_update(self, serializer):
         """Update activity"""

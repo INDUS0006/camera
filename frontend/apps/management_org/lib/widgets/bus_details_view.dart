@@ -239,7 +239,7 @@ class BusDetailsView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('ID: ${student.studentId}'),
-          Text('Class: ${student.studentClass}'),
+          Text('Class: ${student.studentClass} | Section: ${student.studentSection}'),
           if (student.pickupTime != null)
             Text('Pickup: ${student.pickupTime}'),
           if (student.dropoffTime != null)

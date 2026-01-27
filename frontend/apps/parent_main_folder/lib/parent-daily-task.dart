@@ -1,6 +1,9 @@
 // Mobile Version of Daily Tasks Page
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'services/api_service.dart' as api;
 
 void main() => runApp(const DailyTasksApp());
 
@@ -75,97 +78,59 @@ class DailyTasksPage extends StatefulWidget {
 
 class _DailyTasksPageState extends State<DailyTasksPage>
     with SingleTickerProviderStateMixin {
-  List<Task> dailyTasks = [
-    Task(
-      id: 1,
-      title: 'Complete Mathematics Assignment',
-      description: 'Chapter 5 - Algebra problems 1-20',
-      category: 'homework',
-      priority: 'high',
-      status: 'completed',
-      dueDate: '2024-12-15',
-      subject: 'Mathematics',
-    ),
-    Task(
-      id: 2,
-      title: 'Read Science Chapter 8',
-      description: 'Biology - Human Body Systems',
-      category: 'study',
-      priority: 'medium',
-      status: 'pending',
-      dueDate: '2024-12-16',
-      subject: 'Science',
-    ),
-    Task(
-      id: 3,
-      title: 'Prepare for English Presentation',
-      description: 'Research and prepare slides for tomorrow',
-      category: 'homework',
-      priority: 'high',
-      status: 'pending',
-      dueDate: '2024-12-15',
-      subject: 'English',
-    ),
-    Task(
-      id: 4,
-      title: 'Practice Piano',
-      description: 'Practice for music class performance',
-      category: 'activity',
-      priority: 'low',
-      status: 'completed',
-      dueDate: '2024-12-15',
-      subject: 'Music',
-    ),
-    Task(
-      id: 5,
-      title: 'Complete History Essay',
-      description: 'Write 500-word essay on World War II',
-      category: 'homework',
-      priority: 'medium',
-      status: 'overdue',
-      dueDate: '2024-12-14',
-      subject: 'History',
-    ),
-    Task(
-      id: 6,
-      title: 'Study for Math Test',
-      description: 'Review chapters 1-4 for tomorrow\'s test',
-      category: 'study',
-      priority: 'high',
-      status: 'pending',
-      dueDate: '2024-12-16',
-      subject: 'Mathematics',
-    ),
-    Task(
-      id: 7,
-      title: 'Art Project',
-      description: 'Complete watercolor painting for art class',
-      category: 'activity',
-      priority: 'low',
-      status: 'completed',
-      dueDate: '2024-12-15',
-      subject: 'Art',
-    ),
-    Task(
-      id: 8,
-      title: 'Sports Activity',
-      description: 'Complete 30 minutes of exercise',
-      category: 'activity',
-      priority: 'medium',
-      status: 'pending',
-      dueDate: '2024-12-15',
-      subject: 'Sports',
-    ),
-  ];
-
-  String currentFilter = 'all';
-  late TabController _tabController;
+  List<Task> dailyTasks = [];
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _fetchTasks();
   }
+
+  Future<void> _fetchTasks() async {
+    try {
+      final response = await api.ApiService.authenticatedRequest('student-parent/tasks/', method: 'GET');
+      if (response.statusCode == 200) {
+        final dynamic rawData = json.decode(response.body);
+        final List<dynamic> data;
+         if (rawData is List) {
+          data = rawData;
+        } else if (rawData is Map && rawData.containsKey('results')) {
+          data = rawData['results'];
+        } else {
+          data = [];
+        }
+
+        setState(() {
+          dailyTasks = data.map((json) {
+            return Task(
+              id: json['id'],
+              title: json['title'] ?? 'Untitled',
+              description: json['description'] ?? '',
+              category: json['category'] ?? 'homework',
+              priority: json['priority'] ?? 'medium',
+              status: 'pending', // Task model in backend doesn't track status per student yet, assuming pending
+              dueDate: json['due_date'] ?? '',
+              subject: json['subject'] ?? 'General',
+            );
+          }).toList();
+          _isLoading = false;
+        });
+      } else {
+         setState(() => _isLoading = false);
+         debugPrint('Failed to load tasks: ${response.statusCode}');
+      }
+    } catch (e) {
+      setState(() => _isLoading = false);
+      debugPrint('Error: $e');
+    }
+  }
+
+  String currentFilter = 'all';
+  late TabController _tabController;
+
+
 
   @override
   void dispose() {
@@ -762,62 +727,62 @@ class _DailyTasksPageState extends State<DailyTasksPage>
     );
   }
 
-  // --- STAT CARDS IN SINGLE HORIZONTAL ROW (Scrollable) ---
   Widget _buildStatCards(int completed, int pending, int homework, int rate) {
     Widget statCard(String icon, String value, String label, Color valueColor) {
-      return SizedBox(
+      return Container(
         width: 140.0,
         height: 110.0,
-        child: Card(
-          elevation: 2,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Colored top accent
-              Container(
-                height: 6,
-                decoration: BoxDecoration(
-                  color: valueColor,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(12),
-                    topRight: Radius.circular(12),
-                  ),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.06),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            // Top Bar
+            Container(
+              height: 4,
+              decoration: BoxDecoration(
+                color: valueColor,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(15),
+                  topRight: Radius.circular(15),
                 ),
               ),
-              Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(icon, style: const TextStyle(fontSize: 20)),
-                      const SizedBox(height: 6),
-                      Text(
-                        value,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: valueColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey,
-                        ),
-                      ),
-                    ],
+            ),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(icon, style: const TextStyle(fontSize: 22)),
+                  const SizedBox(height: 6),
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: valueColor,
+                    ),
                   ),
-                ),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }
@@ -1043,7 +1008,9 @@ class _DailyTasksPageState extends State<DailyTasksPage>
         ),
       ),
       // FloatingActionButton removed per user request
-      body: Column(
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
         children: [
           // Display the optimized 2x2 grid of stat cards
           _buildStatCards(

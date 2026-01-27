@@ -817,50 +817,70 @@ class _StudentFeesPageState extends State<StudentFeesPage> {
     ];
 
     return SizedBox(
-      height: 110,
+      height: 115,
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: stats.length,
         itemBuilder: (context, index) {
           final stat = stats[index];
+          final Color accentColor = stat['color'] as Color;
           return Container(
             width: 140,
+            height: 110, // Matching the requested rectangle look
             margin: const EdgeInsets.only(right: 12),
-            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(15),
-              border: Border(
-                left: BorderSide(color: stat['color'] as Color, width: 4),
-              ),
               boxShadow: [
                 BoxShadow(
-                  color: (stat['color'] as Color).withValues(alpha: 0.1),
-                  blurRadius: 6,
-                  offset: const Offset(0, 3),
+                  color: Colors.black.withOpacity(0.06),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
                 ),
               ],
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
-                  stat['emoji'] as String,
-                  style: const TextStyle(fontSize: 24),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  stat['number'] as String,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+                // Top Bar
+                Container(
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: accentColor,
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(15),
+                      topRight: Radius.circular(15),
+                    ),
                   ),
                 ),
-                Text(
-                  stat['label'] as String,
-                  style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        stat['emoji'] as String,
+                        style: const TextStyle(fontSize: 24),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        stat['number'] as String,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      Text(
+                        stat['label'] as String,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

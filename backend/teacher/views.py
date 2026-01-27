@@ -12,15 +12,21 @@ import openpyxl
 from io import BytesIO
 from rest_framework.views import APIView
 from rest_framework.parsers import MultiPartParser
+
+# Combine models: Standard ones + Projects/Tasks from gudisa
 from .models import (
     Class, ClassStudent, Attendance, Assignment,
-    Exam, Grade, Timetable, StudyMaterial
+    Exam, Grade, Timetable, StudyMaterial, Project, StudentProject, Task, Homework
 )
+
+# Combine serializers: ClassList from HEAD + Project serializers from gudisa
 from .serializers import (
     ClassSerializer, ClassListSerializer, ClassStudentSerializer, AttendanceSerializer,
     AssignmentSerializer, ExamSerializer, GradeSerializer,
-    TimetableSerializer, StudyMaterialSerializer
+    TimetableSerializer, StudyMaterialSerializer,
+    ProjectSerializer, StudentProjectSerializer, TaskSerializer, HomeworkSerializer
 )
+
 from main_login.permissions import IsTeacher, IsAdminOrTeacher
 from main_login.mixins import SchoolFilterMixin
 from management_admin.models import Teacher, Student
@@ -556,6 +562,200 @@ class StudyMaterialViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             return StudyMaterial.objects.none()
 
 
+class ProjectViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
+    """ViewSet for Project management"""
+    queryset = Project.objects.all()
+    serializer_class = ProjectSerializer
+    permission_classes = [IsAuthenticated, IsTeacher]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['class_obj', 'teacher', 'subject']
+    search_fields = ['title', 'description']
+    ordering_fields = ['due_date', 'created_at']
+    ordering = ['-created_at']
+    
+    def get_queryset(self):
+        """Filter projects by current teacher"""
+        user = self.request.user
+        try:
+            teacher = Teacher.objects.get(user=user)
+            return Project.objects.filter(teacher=teacher)
+        except Teacher.DoesNotExist:
+            return Project.objects.none()
+
+    def perform_create(self, serializer):
+        """Auto-assign teacher on create"""
+        try:
+            # Use filter().first() to be safe against multiple objects (though unlikely)
+            teacher = Teacher.objects.filter(user=self.request.user).first()
+            if teacher:
+                serializer.save(teacher=teacher)
+            else:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"detail": "No Teacher profile found for this user."})
+        except Exception as e:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"detail": f"Failed to assign teacher: {str(e)}"})
+
+
+class StudentProjectViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
+    """ViewSet for Student Project Status management"""
+    queryset = StudentProject.objects.all()
+    serializer_class = StudentProjectSerializer
+    permission_classes = [IsAuthenticated] # Allow both teachers and students
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
+    filterset_fields = ['project', 'student', 'status']
+    
+    def get_queryset(self):
+        """Filter projects based on user role"""
+        user = self.request.user
+        
+        # If student, return their own projects
+        if hasattr(user, 'student_profile'):
+            return StudentProject.objects.filter(student=user.student_profile)
+            
+        # If teacher, return projects for their classes
+        if hasattr(user, 'teacher_profile'):
+            return StudentProject.objects.filter(project__teacher=user.teacher_profile)
+            
+        return StudentProject.objects.none()
+
+
+class TaskViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
+    """ViewSet for Task management"""
+    queryset = Task.objects.all()
+    serializer_class = TaskSerializer
+    permission_classes = [IsAuthenticated] # Allow both teachers and students
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['class_obj', 'teacher', 'category', 'priority']
+    search_fields = ['title', 'description', 'subject']
+    ordering_fields = ['due_date', 'created_at']
+    ordering = ['-created_at']
+    
+    def get_queryset(self):
+        """Filter tasks based on user role"""
+        user = self.request.user
+        
+        # If student, return tasks for their class
+        if hasattr(user, 'student_profile') and user.student_profile.current_class:
+            return Task.objects.filter(class_obj=user.student_profile.current_class)
+            
+        # If teacher, return tasks created by them
+        # Safe lookup for teacher
+        teacher = Teacher.objects.filter(user=user).first()
+        if teacher:
+            return Task.objects.filter(teacher=teacher)
+            
+        return Task.objects.none()
+
+    def perform_create(self, serializer):
+        """Auto-assign teacher on create"""
+        try:
+            teacher = Teacher.objects.filter(user=self.request.user).first()
+            if teacher:
+                serializer.save(teacher=teacher)
+            else:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"detail": "No Teacher profile found for this user."})
+        except Exception as e:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"detail": f"Failed to assign teacher: {str(e)}"})
+
+
+class HomeworkViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
+    """ViewSet for Homework management"""
+    queryset = Homework.objects.all()
+    serializer_class = HomeworkSerializer
+    permission_classes = [IsAuthenticated, IsTeacher]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['class_obj', 'teacher', 'priority', 'is_completed']
+    search_fields = ['title', 'description', 'subject']
+    ordering_fields = ['due_date', 'assigned_date', 'created_at']
+    ordering = ['-assigned_date', '-created_at']
+    
+    def get_queryset(self):
+        """Filter homework by current teacher"""
+        user = self.request.user
+        try:
+            teacher = Teacher.objects.get(user=user)
+            return Homework.objects.filter(teacher=teacher)
+        except Teacher.DoesNotExist:
+            return Homework.objects.none()
+
+    def create(self, request, *args, **kwargs):
+        """
+        Override create to handle unassigned classes.
+        """
+        data = request.data.copy()
+        
+        # Handle priority case (just in case frontend sends Title Case)
+        if 'priority' in data:
+            data['priority'] = data['priority'].lower()
+
+        # Handle unassigned classes (class_id missing or null)
+        class_id_val = data.get('class_id')
+        if (not class_id_val or class_id_val == 'null' or class_id_val == None) and data.get('target_class') and data.get('target_section'):
+            try:
+                teacher = Teacher.objects.filter(user=request.user).first()
+                if teacher:
+                    class_name = data.get('target_class')
+                    section = data.get('target_section')
+                    
+                    # Search for existing class
+                    classes = Class.objects.filter(name__iexact=class_name, section__iexact=section)
+                    if teacher.school_id:
+                        classes = classes.filter(school_id=teacher.school_id)
+                    
+                    target_class_obj = classes.order_by('-created_at').first()
+                    
+                    if not target_class_obj:
+                        # Create the class on the fly if it doesn't exist
+                        school_name_val = None
+                        if teacher.department and teacher.department.school:
+                            school_name_val = teacher.department.school.school_name
+                        elif hasattr(teacher, 'school') and teacher.school:
+                            school_name_val = teacher.school.school_name
+
+                        target_class_obj = Class.objects.create(
+                            name=class_name,
+                            section=section,
+                            teacher=teacher,
+                            school_id=teacher.school_id,
+                            school_name=school_name_val,
+                            academic_year='2025-2026' 
+                        )
+                        print(f"DEBUG: Created new class {class_name}-{section} for Homework")
+                    
+                    if target_class_obj:
+                        data['class_id'] = target_class_obj.id
+                        # Also sync target_class/section fields for redundancy
+                        data['target_class'] = target_class_obj.name
+                        data['target_section'] = target_class_obj.section
+
+            except Exception as e:
+                import traceback
+                print(f"CRITICAL ERROR in Homework Class Resolution: {e}")
+                traceback.print_exc()
+
+        serializer = self.get_serializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def perform_create(self, serializer):
+        """Auto-assign teacher on create"""
+        try:
+            teacher = Teacher.objects.filter(user=self.request.user).first()
+            if teacher:
+                serializer.save(teacher=teacher)
+            else:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({"detail": "No Teacher profile found for this user."})
+        except Exception as e:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"detail": f"Failed to assign teacher: {str(e)}"})
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def teacher_profile(request):
@@ -673,7 +873,13 @@ def school_details(request):
 def dashboard_stats(request):
     """Get aggregated dashboard statistics for the teacher"""
     try:
-        teacher = Teacher.objects.get(user=request.user)
+        # Use filter().first() to match the pattern in ViewSets
+        teacher = Teacher.objects.filter(user=request.user).first()
+        if not teacher:
+            return Response(
+                {'error': 'Teacher profile not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
         
         # 1. Classes and Students
         classes = Class.objects.filter(teacher=teacher)
@@ -747,6 +953,11 @@ def dashboard_stats(request):
         ).count()
         total_timetable = Timetable.objects.filter(teacher=teacher).count()
         
+        # New metrics for Projects and Tasks
+        total_projects = Project.objects.filter(teacher=teacher).count()
+        total_tasks = Task.objects.filter(teacher=teacher).count()
+        total_homework = Homework.objects.filter(teacher=teacher).count()
+        
         data = {
             'totalStudents': total_students,
             'totalClasses': total_classes,
@@ -760,7 +971,10 @@ def dashboard_stats(request):
             'totalStudyMaterials': total_study_materials,
             'totalGradesPending': 0, # Placeholder
             'totalCommunication': total_communications,
-            'totalTimetableSlots': total_timetable
+            'totalTimetableSlots': total_timetable,
+            'projectsCount': total_projects,
+            'tasksCount': total_tasks,
+            'homeworkCount': total_homework
         }
         
         return Response(data, status=status.HTTP_200_OK)

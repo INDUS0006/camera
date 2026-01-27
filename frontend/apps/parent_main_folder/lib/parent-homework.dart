@@ -1,1138 +1,707 @@
 import 'package:flutter/material.dart';
-import 'dart:convert'; // Required for JSON encoding/decoding
+import 'package:intl/intl.dart';
+import 'services/api_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
-  runApp(const HomeworkManagementApp());
-}
+// --- Mock Data for Subjects, Classes, and Sections ---
+const List<String> allSubjects = [
+  'Mathematics',
+  'General Science',   
+  'Social Studies',
+  'Language I/II/III',
+  'Physics',
+  'Chemistry',
+  'Biology',
+  'English Core',
+  'Computer Science',
+  'History/Civics/Geography',
+  'English Language/Literature',
+  'Psychology',
+  'Economics',
+  'Art',
+  'Music',
+  'History',
+];
 
-class HomeworkManagementApp extends StatelessWidget {
-  const HomeworkManagementApp({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Homework Management - Parent Portal',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        fontFamily: 'Roboto',
-        primaryColor: const Color(0xff667eea),
-        colorScheme: ColorScheme.fromSwatch(primarySwatch: Colors.deepPurple)
-            .copyWith(
-              secondary: const Color(0xff764ba2),
-              primary: const Color(0xff667eea),
-            ),
-        useMaterial3: true,
-      ),
-      home: const HomeworkManagementPage(),
-    );
-  }
-}
 
-// Data model with Persistence methods
+// --- Model Class: Homework ---
 class Homework {
   final int id;
-  final String title;
-  final String subject;
-  final String dueDate;
-  String status;
-  final String description;
-  final String teacher;
-  final String priority;
+  String title;
+  String subject;
+  final int classId;
+  String className;
+  String section;
+  DateTime assignedDate;
+  DateTime dueDate;
+  String description;
+  String priority;
+  bool isCompleted;
 
   Homework({
     required this.id,
     required this.title,
     required this.subject,
+    required this.classId,
+    required this.className,
+    required this.section,
+    required this.assignedDate,
     required this.dueDate,
-    required this.status,
     required this.description,
-    required this.teacher,
-    required this.priority,
+    this.priority = 'Medium',
+    this.isCompleted = false,
   });
 
-  // Convert Homework object to a JSON Map
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'title': title,
-    'subject': subject,
-    'dueDate': dueDate,
-    'status': status,
-    'description': description,
-    'teacher': teacher,
-    'priority': priority,
-  };
-
-  // Create Homework object from a JSON Map
-  factory Homework.fromJson(Map<String, dynamic> json) => Homework(
-    id: json['id'] as int,
-    title: json['title'] as String,
-    subject: json['subject'] as String,
-    dueDate: json['dueDate'] as String,
-    status: json['status'] as String,
-    description: json['description'] as String,
-    teacher: json['teacher'] as String,
-    priority: json['priority'] as String,
-  );
-}
-
-// Default Data (Used only if no saved data is found)
-final List<Homework> _defaultHomeworkList = [
-  Homework(
-    id: 1,
-    title: "Algebra Problem Set",
-    subject: "Mathematics",
-    dueDate: "2024-12-15",
-    status: "pending",
-    description:
-        "Complete problems 1-20 from Chapter 5. Show all work and submit online.",
-    teacher: "Mrs. Johnson",
-    priority: "high",
-  ),
-  Homework(
-    id: 2,
-    title: "Science Lab Report",
-    subject: "Science",
-    dueDate: "2024-12-12",
-    status: "completed",
-    description:
-        "Write a detailed report on the chemistry experiment conducted last week.",
-    teacher: "Mr. Smith",
-    priority: "medium",
-  ),
-  Homework(
-    id: 3,
-    title: "Essay on Shakespeare",
-    subject: "English",
-    dueDate: "2024-12-10",
-    status: "overdue",
-    description: "Write a 1000-word essay analyzing the themes in Hamlet.",
-    teacher: "Ms. Davis",
-    priority: "high",
-  ),
-  Homework(
-    id: 4,
-    title: "History Timeline Project",
-    subject: "History",
-    dueDate: "2024-12-18",
-    status: "pending",
-    description:
-        "Create a timeline of major events during the Industrial Revolution.",
-    teacher: "Mr. Wilson",
-    priority: "medium",
-  ),
-  Homework(
-    id: 5,
-    title: "Geography Map Assignment",
-    subject: "Geography",
-    dueDate: "2024-12-14",
-    status: "pending",
-    description: "Label all countries in Europe on the provided map.",
-    teacher: "Mrs. Brown",
-    priority: "medium",
-  ),
-  Homework(
-    id: 6,
-    title: "Physics Calculations",
-    subject: "Science",
-    dueDate: "2024-12-11",
-    status: "completed",
-    description: "Solve the force and motion problems from the textbook.",
-    teacher: "Mr. Smith",
-    priority: "medium",
-  ),
-  Homework(
-    id: 7,
-    title: "Poetry Analysis",
-    subject: "English",
-    dueDate: "2024-12-13",
-    status: "pending",
-    description: "Analyze the poem 'The Road Not Taken' by Robert Frost.",
-    teacher: "Ms. Davis",
-    priority: "medium",
-  ),
-  Homework(
-    id: 8,
-    title: "Geometry Proofs",
-    subject: "Mathematics",
-    dueDate: "2024-12-09",
-    status: "overdue",
-    description: "Complete the geometric proofs for triangles and circles.",
-    teacher: "Mrs. Johnson",
-    priority: "high",
-  ),
-];
-
-// ====================================================================
-// Homework Details Page
-// ====================================================================
-
-class HomeworkDetailsPage extends StatelessWidget {
-  final Homework homework;
-  const HomeworkDetailsPage({super.key, required this.homework});
-
-  Widget _buildDetailRow(
-    BuildContext context,
-    IconData icon,
-    String label,
-    String value, {
-    Color? color,
+  Homework copyWith({
+    int? id,
+    String? title,
+    String? subject,
+    int? classId,
+    String? className,
+    String? section,
+    DateTime? assignedDate,
+    DateTime? dueDate,
+    String? description,
+    String? priority,
+    bool? isCompleted,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            icon,
-            size: 24,
-            color: color ?? Theme.of(context).colorScheme.secondary,
-          ),
-          const SizedBox(width: 15),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.grey[600],
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.black87,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return Homework(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      subject: subject ?? this.subject,
+      classId: classId ?? this.classId,
+      className: className ?? this.className,
+      section: section ?? this.section,
+      assignedDate: assignedDate ?? this.assignedDate,
+      dueDate: dueDate ?? this.dueDate,
+      description: description ?? this.description,
+      priority: priority ?? this.priority,
+      isCompleted: isCompleted ?? this.isCompleted,
     );
   }
+}
+
+// --- Main Application Widget ---
+void main() {
+  runApp(const HomeworkApp());
+}
+
+class HomeworkApp extends StatelessWidget {
+  const HomeworkApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = homework.status == 'pending'
-        ? Colors.orange
-        : homework.status == 'completed'
-        ? const Color(0xff40c057)
-        : Colors.red;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          homework.title,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        backgroundColor: Theme.of(context).primaryColor,
-        iconTheme: const IconThemeData(color: Colors.white),
+    return MaterialApp(
+      title: 'Homework Management',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        primarySwatch: Colors.deepPurple,
+        fontFamily: 'Segoe UI',
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                homework.status.toUpperCase(),
-                style: TextStyle(
-                  color: statusColor,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-            const SizedBox(height: 15),
-            Text(
-              homework.title,
-              style: const TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w900,
-                color: Colors.black87,
-              ),
-            ),
-            const Divider(height: 30, thickness: 1),
-            _buildDetailRow(
-              context,
-              Icons.calendar_today,
-              'Due Date',
-              homework.dueDate,
-              color: statusColor,
-            ),
-            _buildDetailRow(context, Icons.school, 'Subject', homework.subject),
-            _buildDetailRow(
-              context,
-              Icons.person,
-              'Assigned By',
-              homework.teacher,
-            ),
-            _buildDetailRow(
-              context,
-              Icons.priority_high,
-              'Priority',
-              homework.priority.toUpperCase(),
-            ),
-            const Divider(height: 30, thickness: 1),
-            const Text(
-              'Detailed Instructions',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(15),
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.grey.shade200),
-              ),
-              child: Text(
-                homework.description,
-                style: const TextStyle(fontSize: 15, height: 1.4),
-              ),
-            ),
-            const SizedBox(height: 30),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(
-                  Icons.check_circle_outline,
-                  color: Colors.white,
-                ),
-                label: const Text(
-                  'Mark as Completed',
-                  style: TextStyle(fontSize: 16, color: Colors.white),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xff40c057),
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+      home: const HomeworkDashboardScreen(),
     );
   }
 }
 
-// ====================================================================
-// Homework Management Page (Main)
-// ====================================================================
-
-class HomeworkManagementPage extends StatefulWidget {
-  const HomeworkManagementPage({super.key});
+// --- Dashboard Screen ---
+class HomeworkDashboardScreen extends StatefulWidget {
+  const HomeworkDashboardScreen({super.key});
 
   @override
-  State<HomeworkManagementPage> createState() => _HomeworkManagementPageState();
+  State<HomeworkDashboardScreen> createState() =>
+      _HomeworkDashboardScreenState();
 }
 
-class _HomeworkManagementPageState extends State<HomeworkManagementPage> {
-  List<Homework> homeworkList = [];
+class _HomeworkDashboardScreenState extends State<HomeworkDashboardScreen> {
+  late List<Homework> homeworkList;
+  final DateFormat _dateFormatter = DateFormat('yyyy-MM-dd');
 
-  String activeStatusFilter = 'all';
-  String subjectFilter = 'all';
-  String searchTerm = '';
-  String sortCriteria = 'due_date_asc';
 
-  bool _isLoading = true;
+  // Filter state
+  String _filterStatus = 'All';
+  String? _filterSubject;
+  String? _filterClass;
+  String? _filterSection;
 
   @override
   void initState() {
     super.initState();
+    homeworkList = [];
     _loadHomework();
   }
 
-  // MOCKED SAVING FUNCTION
-  Future<void> _saveHomework() async {
-    final jsonList = homeworkList.map((h) => h.toJson()).toList();
-    final jsonString = jsonEncode(jsonList);
 
-    await Future.delayed(const Duration(milliseconds: 100));
-    // In a real app, this is where you'd write to SharedPreferences or a database.
-    print("Homework Saved: $jsonString");
-  }
 
-  // NEW: Loading data from storage
   Future<void> _loadHomework() async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    String? savedString; // Simulate no saved data initially
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // Try to get student ID from various possible keys
+      String? studentId = prefs.getString('selected_student_id') ?? prefs.getString('student_id');
+      
+      print('DEBUG: Loading homework for studentId: $studentId');
 
-    if (savedString != null) {
-      final jsonList = jsonDecode(savedString) as List;
-      homeworkList = jsonList.map((json) => Homework.fromJson(json)).toList();
-      _showMsg("Homework loaded from device storage.");
-    } else {
-      homeworkList = List.from(_defaultHomeworkList);
-      _showMsg("Using default homework list.");
+      final dataList = await ApiService.fetchHomework(studentId: studentId);
+      
+      // Load locally saved completed homework IDs
+      // Safe guard: use 'all' if studentId is null, but we expect it to be set now
+      String key = 'completed_homework_ids_student_${studentId ?? "default"}';
+      final List<String> savedCompletedIds = prefs.getStringList(key) ?? [];
+      
+      print('DEBUG: Found ${savedCompletedIds.length} locally completed items for $key');
+
+      if (dataList != null) {
+        setState(() {
+          homeworkList = dataList.map((json) {
+            dynamic classObj = json['class_obj'];
+            String classNameVal = 'Unknown Class';
+            String sectionVal = '';
+            int classIdVal = 0;
+
+            if (classObj is Map) {
+               classIdVal = classObj['id'] is int ? classObj['id'] : int.tryParse(classObj['id'].toString()) ?? 0;
+               classNameVal = classObj['name']?.toString() ?? 'Unknown Class';
+               sectionVal = classObj['section']?.toString() ?? '';
+            } else if (json['className'] != null) {
+               classNameVal = json['className'].toString();
+            }
+            
+            int hwId = json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0;
+            
+            // Persistent logic: check both local storage and API
+            bool isLocallyCompleted = savedCompletedIds.contains(hwId.toString());
+            bool isApiCompleted = json['is_completed'] == true || json['status'] == 'completed';
+
+            return Homework(
+              id: hwId,
+              title: json['title'] as String? ?? 'Untitled',
+              subject: json['subject'] as String? ?? 'General',
+              classId: classIdVal,
+              className: classNameVal,
+              section: sectionVal,
+              assignedDate: DateTime.parse(json['assigned_date'] ?? json['assignedDate'] ?? DateTime.now().toString()),
+              dueDate: DateTime.parse(json['due_date'] ?? json['dueDate'] ?? DateTime.now().toString()),
+              description: json['description'] as String? ?? '',
+              priority: (json['priority'] as String? ?? 'medium'),
+              isCompleted: isLocallyCompleted || isApiCompleted, 
+            );
+          }).toList();
+        });
+      }
+    } catch (e) {
+      print('Exception loading homework: $e');
+      _showSnackBar('Connection error: $e');
     }
+  }
 
+  Future<void> _updateHomework(Homework updatedHomework) async {
     setState(() {
-      _isLoading = false;
-    });
-  }
-
-  void _toggleHomeworkStatus(Homework homework) {
-    // NOTE: homework.status is a String, which is a mutable property in your Homework class.
-    if (homework.status != 'completed') {
-      setState(() {
-        homework.status = 'completed';
-      });
-      _saveHomework();
-      _showMsg("${homework.title} marked as completed! ✅");
-    }
-  }
-
-  (String, Color) _getDueDateStatus(String dueDateString, String status) {
-    if (status == 'completed') {
-      return ('Submitted', const Color(0xff40c057));
-    }
-
-    DateTime dueDate = DateTime.parse(dueDateString);
-    DateTime today = DateTime.now();
-
-    DateTime normalizedDue = DateTime(dueDate.year, dueDate.month, dueDate.day);
-    DateTime normalizedToday = DateTime(today.year, today.month, today.day);
-
-    final difference = normalizedDue.difference(normalizedToday);
-    final days = difference.inDays;
-
-    if (days < 0) {
-      return ('OVERDUE', Colors.red);
-    } else if (days == 0) {
-      return ('Due TODAY', Colors.red.shade700);
-    } else if (days == 1) {
-      return ('Due Tomorrow', Colors.orange);
-    } else {
-      return ('Due in $days days', const Color(0xff667eea));
-    }
-  }
-
-  List<Homework> get filteredHomework {
-    var list = homeworkList.where((homework) {
-      final statusMatch =
-          activeStatusFilter == 'all' || homework.status == activeStatusFilter;
-      final subjectMatch =
-          subjectFilter == 'all' || homework.subject == subjectFilter;
-      final searchMatch =
-          homework.title.toLowerCase().contains(searchTerm.toLowerCase()) ||
-          homework.description.toLowerCase().contains(searchTerm.toLowerCase());
-      return statusMatch && subjectMatch && searchMatch;
-    }).toList();
-
-    list.sort((a, b) {
-      switch (sortCriteria) {
-        case 'due_date_desc':
-          return b.dueDate.compareTo(a.dueDate);
-        case 'title_asc':
-          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
-        case 'priority_desc':
-          final priorityOrder = {'high': 3, 'medium': 2, 'low': 1};
-          return priorityOrder[b.priority]!.compareTo(
-            priorityOrder[a.priority]!,
-          );
-        case 'due_date_asc':
-        default:
-          return a.dueDate.compareTo(b.dueDate);
+      final index = homeworkList.indexWhere((h) => h.id == updatedHomework.id);
+      if (index != -1) {
+        homeworkList[index] = updatedHomework;
       }
     });
 
-    return list;
+    if (updatedHomework.isCompleted) {
+        try {
+            final prefs = await SharedPreferences.getInstance();
+            String? studentId = prefs.getString('selected_student_id') ?? prefs.getString('student_id');
+            String key = 'completed_homework_ids_student_${studentId ?? "default"}';
+            
+            List<String> savedIds = prefs.getStringList(key) ?? [];
+            if (!savedIds.contains(updatedHomework.id.toString())) {
+                savedIds.add(updatedHomework.id.toString());
+                await prefs.setStringList(key, savedIds);
+                print('DEBUG: Locked homework ${updatedHomework.id} in $key');
+            }
+        } catch (e) {
+            print('Error saving local homework status: $e');
+        }
+    }
+    _showSnackBar('Homework marked as completed!');
   }
 
-  void _showDetailsPage(Homework homework) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => HomeworkDetailsPage(homework: homework),
-      ),
+
+
+
+
+  Map<String, dynamic> getHomeworkStatus(Homework homework) {
+    if (homework.isCompleted) {
+      return {'text': 'Completed', 'color': Colors.blue};
+    }
+
+    final now = DateTime.now().copyWith(
+      hour: 0,
+      minute: 0,
+      second: 0,
+      millisecond: 0,
     );
+    final due = homework.dueDate.copyWith(
+      hour: 0,
+      minute: 0,
+      second: 0,
+      millisecond: 0,
+    );
+    final diffDays = due.difference(now).inDays;
+
+    if (diffDays < 0) {
+      return {'text': 'Overdue', 'color': Colors.redAccent};
+    } else if (diffDays <= 1) {
+      return {'text': 'Due Soon', 'color': Colors.amber.shade700};
+    } else {
+      return {'text': 'Active', 'color': Colors.green};
+    }
   }
 
-  void _showMsg(String msg) {
+  Color _getPriorityColor(String priority) {
+    switch (priority.toLowerCase()) {
+      case 'immediate':
+        return Colors.red.shade700;
+      case 'high':
+        return Colors.orange.shade700;
+      case 'medium':
+        return Colors.blue.shade600;
+      case 'low':
+        return Colors.green.shade600;
+      default:
+        return Colors.grey.shade600;
+    }
+  }
+
+  void _showSnackBar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        duration: const Duration(milliseconds: 1500),
-      ),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
     );
+  }
+
+  List<Homework> get filteredHomework {
+    return homeworkList.where((homework) {
+      // Status filter
+      if (_filterStatus == 'Pending' && homework.isCompleted) return false;
+      if (_filterStatus == 'Completed' && !homework.isCompleted) return false;
+      if (_filterStatus == 'Overdue') {
+        final status = getHomeworkStatus(homework);
+        if (status['text'] != 'Overdue') return false;
+      }
+
+      // Subject filter
+      if (_filterSubject != null && homework.subject != _filterSubject) {
+        return false;
+      }
+
+      // Class filter
+      if (_filterClass != null && homework.className != _filterClass) {
+        return false;
+      }
+
+      // Section filter
+      if (_filterSection != null && homework.section != _filterSection) {
+        return false;
+      }
+
+      return true;
+    }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final total = homeworkList.length;
-    final completed = homeworkList.where((h) => h.status == 'completed').length;
-    final pending = homeworkList.where((h) => h.status == 'pending').length;
-    final overdue = homeworkList.where((h) => h.status == 'overdue').length;
-    final completionRate = total > 0
-        ? ((completed / total) * 100).roundToDouble()
-        : 0.0;
-
-    final Color primaryAccent = Theme.of(context).primaryColor;
+    final filtered = filteredHomework;
 
     return Scaffold(
-      backgroundColor: const Color(0xfff8f9fa),
       appBar: AppBar(
-        title: const Text(
-          "Homework Dashboard",
-          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-        ),
-        backgroundColor: primaryAccent,
+        title: const Text('Homework Management'),
+        backgroundColor: const Color(0xFF667eea),
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        actions: const [],
       ),
-      body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: primaryAccent))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 🚀 Progress Overview
-                  _buildProgressOverview(completionRate, completed, total),
-                  const SizedBox(height: 16),
+      body: Column(
+        children: [
+          // Filter Section Removed
+        
+          // Stats Overview
+          _buildStatsOverview(),
 
-                  // ➡️ HORIZONTAL STATS GRID
-                  _buildHorizontalStats(
-                    total,
-                    pending,
-                    completed,
-                    overdue,
-                    primaryAccent,
+          // Homework List
+          Expanded(
+            child: filtered.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.assignment_outlined,
+                          size: 80,
+                          color: Colors.grey.shade400,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'No homework found',
+                          style: TextStyle(
+                            fontSize: 18,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                         // Debug Info Button (Hidden in prod, useful now)
+                        TextButton(
+                          onPressed: _loadHomework,
+                          child: const Text('Refresh'),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, index) {
+                      final homework = filtered[index];
+                      return _buildHomeworkCard(homework);
+                    },
                   ),
-                  const SizedBox(height: 20),
-                  _buildFilters(),
-                  const SizedBox(height: 10),
+          ),
+        ],
+      ),
 
-                  Text(
-                    "📝 Recent Homework (${filteredHomework.length})",
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xff333333),
+    );
+  }
+
+
+
+  Widget _buildHomeworkCard(Homework homework) {
+    final status = getHomeworkStatus(homework);
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      elevation: 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: status['color'],
+          width: 2,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _showHomeworkDetails(homework),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      homework.title,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF333333),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: status['color'],
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      status['text'],
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(Icons.subject, size: 16, color: Colors.grey.shade600),
+                  const SizedBox(width: 4),
+                  Text(
+                    homework.subject,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.black87,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Icon(Icons.class_, size: 16, color: Colors.grey.shade600),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${homework.className} - ${homework.section}',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(Icons.calendar_today,
+                      size: 16, color: Colors.grey.shade600),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Assigned: ${_dateFormatter.format(homework.assignedDate)}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.grey.shade900,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Icon(Icons.event, size: 16, color: Colors.grey.shade600),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Due: ${_dateFormatter.format(homework.dueDate)}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.grey.shade900,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(Icons.flag, size: 16, color: Colors.grey.shade600),
+                  const SizedBox(width: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: _getPriorityColor(homework.priority),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      homework.priority,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                homework.description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  // Edit and Delete buttons removed for Parent App
+                  ElevatedButton.icon(
+                    onPressed: homework.isCompleted
+                        ? null // Disable if already completed
+                        : () {
+                            // Only allow marking as completed
+                            setState(() {
+                              final updated =
+                                  homework.copyWith(isCompleted: true);
+                              _updateHomework(updated);
+                            });
+                          },
+                    icon: Icon(
+                      homework.isCompleted
+                          ? Icons.check_circle
+                          : Icons.check_circle_outline,
+                      size: 18,
+                    ),
+                    label: Text(
+                        homework.isCompleted ? 'Completed' : 'Mark as Completed'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: homework.isCompleted
+                          ? Colors.grey // Visual indication of disabled state
+                          : const Color(0xFF51cf66),
+                      disabledBackgroundColor: Colors.grey.shade300,
+                      disabledForegroundColor: Colors.grey.shade600,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-                  _buildHomeworkList(),
-                  const SizedBox(height: 20),
+  void _showHomeworkDetails(Homework homework) {
+    final status = getHomeworkStatus(homework);
 
-                  _buildQuickActions(),
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(homework.title),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildDetailRow('Subject', homework.subject),
+              _buildDetailRow('Class', homework.className),
+              _buildDetailRow('Section', homework.section),
+              _buildDetailRow(
+                'Assigned Date',
+                _dateFormatter.format(homework.assignedDate),
+              ),
+              _buildDetailRow(
+                'Due Date',
+                _dateFormatter.format(homework.dueDate),
+              ),
+              _buildDetailRow('Priority', homework.priority),
+              _buildDetailRow('Status', status['text']),
+              const SizedBox(height: 12),
+              const Text(
+                'Description:',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                homework.description,
+                style: const TextStyle(fontSize: 14),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 100,
+            child: Text(
+              '$label:',
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 14),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatsOverview() {
+    int total = homeworkList.length;
+    int completed = homeworkList.where((h) => h.isCompleted).length;
+    int pending = total - completed;
+    int overdue = homeworkList.where((h) {
+      if (h.isCompleted) return false;
+      final status = getHomeworkStatus(h);
+      return status['text'] == 'Overdue';
+    }).length;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
+      child: Row(
+        children: [
+          _buildStatCard('Total', total.toString(), const Color(0xFF5A67C4)),
+          const SizedBox(width: 12),
+          _buildStatCard('Pending', pending.toString(), const Color(0xFFF39C12)),
+          const SizedBox(width: 12),
+          _buildStatCard('Completed', completed.toString(), const Color(0xFF27AE60)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatCard(String label, String count, Color barColor) {
+    return Expanded(
+      child: Container(
+        height: 100, // Balanced height
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            // Top Bar
+            Container(
+              height: 4,
+              decoration: BoxDecoration(
+                color: barColor,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(12),
+                  topRight: Radius.circular(12),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    count,
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: barColor,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
                 ],
               ),
             ),
-    );
-  }
-
-  // --- Widget Builders ---
-
-  // STAT CARD FOR HORIZONTAL SCROLL
-  Widget _buildStatCard(
-    String icon,
-    int number,
-    String label,
-    Color accentColor,
-  ) {
-    return Container(
-      width: 150, // Fixed width for horizontal scrolling
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [
-          BoxShadow(
-            color: accentColor.withValues(alpha: 0.15),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-        border: Border(
-          top: BorderSide(color: accentColor, width: 4), // Top accent border
-        ),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            children: [
-              Text(icon, style: const TextStyle(fontSize: 24)),
-              const Spacer(),
-              Text(
-                number.toString(),
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xff333333),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.grey[600],
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-
-  // HORIZONTAL SCROLLING STATS
-  Widget _buildHorizontalStats(
-    int total,
-    int pending,
-    int completed,
-    int overdue,
-    Color primaryAccent,
-  ) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 0),
-      child: Row(
-        children: [
-          // Total Homework card
-          _buildStatCard("📘", total, "Total Homework", primaryAccent),
-          const SizedBox(width: 12),
-          // Pending card
-          _buildStatCard("⏳", pending, "Pending", Colors.orange),
-          const SizedBox(width: 12),
-          // Completed card
-          _buildStatCard("✔️", completed, "Completed", const Color(0xff40c057)),
-          const SizedBox(width: 12),
-          // Overdue card
-          _buildStatCard("🚨", overdue, "Overdue", Colors.red),
-          const SizedBox(width: 12), // Spacing after the last card
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProgressOverview(
-    double completionRate,
-    int completed,
-    int total,
-  ) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [
-          BoxShadow(
-            color: Theme.of(context).primaryColor.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-        border: Border(
-          left: BorderSide(color: Theme.of(context).primaryColor, width: 6),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            "📊 Completion Rate",
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: Color(0xff333333),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                "${completionRate.toStringAsFixed(0)}%",
-                style: const TextStyle(
-                  fontSize: 36,
-                  fontWeight: FontWeight.w900,
-                  color: Color(0xff40c057),
-                ),
-              ),
-              Text(
-                '$completed / $total Tasks',
-                style: const TextStyle(fontSize: 14, color: Colors.grey),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(5),
-            child: LinearProgressIndicator(
-              value: completionRate / 100,
-              minHeight: 10,
-              backgroundColor: Colors.grey[300],
-              valueColor: const AlwaysStoppedAnimation<Color>(
-                Color(0xff40c057),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilters() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: const Color(0xffe2e2e2)),
-            boxShadow: [BoxShadow(color: Colors.grey.shade100, blurRadius: 5)],
-          ),
-          child: TextField(
-            decoration: const InputDecoration(
-              icon: Icon(Icons.search, color: Color(0xff764ba2)),
-              border: InputBorder.none,
-              hintText: "Search title, event, or description...",
-            ),
-            onChanged: (v) => setState(() => searchTerm = v),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              // Status Chips
-              _filterChip(
-                'All Status',
-                'all',
-                activeStatusFilter,
-                (v) => setState(() => activeStatusFilter = v),
-                isStatusFilter: true, // Marker for status chips
-              ),
-              _filterChip(
-                'Pending',
-                'pending',
-                activeStatusFilter,
-                (v) => setState(() => activeStatusFilter = v),
-                isStatusFilter: true,
-              ),
-              _filterChip(
-                'Completed',
-                'completed',
-                activeStatusFilter,
-                (v) => setState(() => activeStatusFilter = v),
-                isStatusFilter: true,
-              ),
-              _filterChip(
-                'Overdue',
-                'overdue',
-                activeStatusFilter,
-                (v) => setState(() => activeStatusFilter = v),
-                isStatusFilter: true,
-              ),
-              const SizedBox(width: 12),
-
-              // Subject Chips
-              _filterChip(
-                'All Subjects',
-                'all',
-                subjectFilter,
-                (v) => setState(() => subjectFilter = v),
-                isStatusFilter: false, // Marker for subject chips
-              ),
-              _filterChip(
-                'Math',
-                'Mathematics',
-                subjectFilter,
-                (v) => setState(() => subjectFilter = v),
-                isStatusFilter: false,
-              ),
-              _filterChip(
-                'Science',
-                'Science',
-                subjectFilter,
-                (v) => setState(() => subjectFilter = v),
-                isStatusFilter: false,
-              ),
-              _filterChip(
-                'English',
-                'English',
-                subjectFilter,
-                (v) => setState(() => subjectFilter = v),
-                isStatusFilter: false,
-              ),
-              _filterChip(
-                'History',
-                'History',
-                subjectFilter,
-                (v) => setState(() => subjectFilter = v),
-                isStatusFilter: false,
-              ),
-
-              const SizedBox(width: 12),
-              _buildSortDropdown(),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSortDropdown() {
-    final primaryColor = Theme.of(context).primaryColor;
-    final Map<String, String> items = {
-      'due_date_asc': 'Due Date (Soonest)',
-      'priority_desc': 'Priority (High First)',
-      'title_asc': 'Title (A-Z)',
-      'due_date_desc': 'Due Date (Farthest)',
-    };
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: primaryColor.withValues(alpha: 0.5), width: 1.3),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: sortCriteria,
-          items: items.entries
-              .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
-              .toList(),
-          onChanged: (v) => setState(() => sortCriteria = v!),
-          icon: Icon(Icons.keyboard_arrow_down, color: primaryColor),
-          style: TextStyle(
-            color: primaryColor,
-            fontWeight: FontWeight.w600,
-            fontSize: 14,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _filterChip(
-    String label,
-    String value,
-    String current,
-    ValueChanged<String> onChanged, {
-    required bool isStatusFilter, // New flag to distinguish filter types
-  }) {
-    final isActive = current == value;
-    final primaryColor = Theme.of(context).primaryColor;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8.0),
-      child: ActionChip(
-        label: Text(label),
-        labelStyle: TextStyle(
-          color: isActive ? Colors.white : primaryColor,
-          fontWeight: FontWeight.w600,
-        ),
-        backgroundColor: isActive ? primaryColor : Colors.white,
-        side: BorderSide(color: primaryColor.withValues(alpha: 0.5)),
-        onPressed: () {
-          // 🛠️ FIX: Correctly set the right filter based on the flag
-          if (isStatusFilter) {
-            setState(() => activeStatusFilter = value);
-          } else {
-            setState(() => subjectFilter = value);
-          }
-        },
-      ),
-    );
-  }
-
-  Widget _buildHomeworkList() {
-    if (filteredHomework.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(40.0),
-          child: Text(
-            "🎉 All caught up! Or maybe check your filters?",
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 16, color: Colors.grey),
-          ),
-        ),
-      );
-    }
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: filteredHomework.length,
-      itemBuilder: (context, index) {
-        return _buildHomeworkItem(filteredHomework[index]);
-      },
-    );
-  }
-
-  Widget _buildHomeworkItem(Homework hw) {
-    final color = hw.status == 'pending'
-        ? Colors.orange
-        : hw.status == 'completed'
-        ? const Color(0xff40c057)
-        : Colors.red;
-
-    final (statusText, statusColor) = _getDueDateStatus(hw.dueDate, hw.status);
-
-    String subjectEmoji;
-    switch (hw.subject) {
-      case 'Mathematics':
-        subjectEmoji = '📐';
-        break;
-      case 'Science':
-        subjectEmoji = '🔬';
-        break;
-      case 'English':
-        subjectEmoji = '✍️';
-        break;
-      case 'History':
-        subjectEmoji = '🏛️';
-        break;
-      case 'Geography':
-        subjectEmoji = '🗺️';
-        break;
-      default:
-        subjectEmoji = '📁';
-    }
-
-    final bool showMarkDone = hw.status != 'completed';
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 15),
-      elevation: 4,
-      shadowColor: Colors.black.withValues(alpha: 0.1),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(12),
-        leading: Container(
-          width: 50,
-          height: 50,
-          decoration: BoxDecoration(
-            color: Theme.of(context).primaryColor.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Center(
-            child: Text(subjectEmoji, style: const TextStyle(fontSize: 24)),
-          ),
-        ),
-        title: Text(
-          hw.title,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 4),
-            Text(
-              'Teacher: ${hw.teacher} | Priority: ${hw.priority[0].toUpperCase() + hw.priority.substring(1)}',
-              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              hw.description,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13, color: Colors.black87),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(Icons.access_time, size: 14, color: statusColor),
-                const SizedBox(width: 4),
-                Text(
-                  statusText,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: statusColor,
-                  ),
-                ),
-                const Spacer(),
-
-                // DYNAMIC MARK DONE BUTTON/ICON
-                if (showMarkDone)
-                  SizedBox(
-                    height: 30,
-                    child: ElevatedButton.icon(
-                      onPressed: () => _toggleHomeworkStatus(hw),
-                      icon: const Icon(
-                        Icons.check,
-                        size: 16,
-                        color: Colors.white,
-                      ),
-                      label: const Text(
-                        'Mark Done',
-                        style: TextStyle(fontSize: 12, color: Colors.white),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xff40c057),
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 0,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  const Text(
-                    'Completed',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xff40c057),
-                    ),
-                  ),
-              ],
-            ),
           ],
         ),
-        trailing: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Text(
-            hw.status.toUpperCase(),
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.bold,
-              fontSize: 10,
-            ),
-          ),
-        ),
-        onTap: () => _showDetailsPage(hw),
       ),
-    );
-  }
-
-  Widget _buildQuickActions() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          "⚡ Quick Actions",
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Color(0xff333333),
-          ),
-        ),
-        const SizedBox(height: 12),
-        // Stacked full-width action buttons (one per row)
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: double.infinity,
-              child: _actionButton(
-                Icons.check_circle_outline,
-                "Mark Done",
-                const Color(0xff40c057),
-                () {
-                  _showMsg("Mark as Completed functionality");
-                },
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: _actionButton(
-                Icons.download,
-                "Download Files",
-                Theme.of(context).primaryColor,
-                () {
-                  _showMsg("Download Materials functionality");
-                },
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: _actionButton(
-                Icons.message,
-                "Contact Teacher",
-                Theme.of(context).colorScheme.secondary,
-                () {
-                  _showMsg("Contact Teacher functionality");
-                },
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: _actionButton(
-                Icons.timer,
-                "Request Extension",
-                Colors.blue,
-                () {
-                  _showMsg("Request Extension functionality");
-                },
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _actionButton(
-    IconData icon,
-    String text,
-    Color color,
-    VoidCallback onPressed,
-  ) {
-    return ElevatedButton.icon(
-      icon: Icon(icon, color: Colors.white, size: 18),
-      label: Text(
-        text,
-        style: const TextStyle(fontSize: 14, color: Colors.white),
-      ),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: color,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-        elevation: 2,
-      ),
-      onPressed: onPressed,
     );
   }
 }
+
+
+

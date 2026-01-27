@@ -433,7 +433,7 @@ class _StudentListDialogState extends State<StudentListDialog> {
                                       ),
                                     ),
                                     Text(
-                                      'Class: ${student['student_class'] ?? 'N/A'}',
+                                      'Class: ${student['student_class'] ?? 'N/A'} | Section: ${student['student_section'] ?? 'N/A'}',
                                       style: TextStyle(
                                         color: Colors.grey[600],
                                         fontSize: 12,

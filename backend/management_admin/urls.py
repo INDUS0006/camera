@@ -25,6 +25,7 @@ router.register(r'campus-features', views.CampusFeatureViewSet, basename='campus
 router.register(r'activities', views.ActivityViewSet, basename='activity')
 router.register(r'galleries', views.GalleryViewSet, basename='gallery')
 router.register(r'timetables', views.TimetableViewSet, basename='timetable')
+router.register(r'financial-users', views.FinancialUserViewSet, basename='financial_user')
 
 urlpatterns = [
     path('', include(router.urls)),

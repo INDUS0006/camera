@@ -19,7 +19,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.9.2
+  sdk: ^3.0.0
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -37,12 +37,13 @@ dependencies:
   image_picker: ^1.0.7
   intl: ^0.20.2
   google_fonts: ^6.1.0
+  url_launcher: ^6.2.1
   
   # Main login package for navigation
   main_login:
     path: ../../main_login
   file_picker: ^10.3.8
-  url_launcher: ^6.3.2
+
 
 dev_dependencies:
   flutter_test:

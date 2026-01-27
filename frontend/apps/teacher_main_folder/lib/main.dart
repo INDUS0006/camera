@@ -20,6 +20,9 @@ import 'Teacher_classes.dart';
 import 'Teacher_class_students.dart';
 import 'Teacher_Communication.dart';
 import 'Teacher_Results.dart';
+import 'Teacher_Projects.dart';
+import 'Teacher_Tasks.dart';
+import 'teacher_homework.dart'; // Added this
 import 'services/api_service.dart' as api;
 // Removed: import 'screens/stat_detail.dart';
 // Definition for StatDetailScreen added below main file.
@@ -37,6 +40,9 @@ class DashboardData {
   final int totalGradesPending;
   final int totalCommunication;
   final int totalTimetableSlots;
+  final int projectsCount;
+  final int tasksCount;
+  final int homeworkCount; // Added this
   final int profileCompleteness; // New: Profile completeness percentage
 
   final String attendanceRate;
@@ -57,6 +63,9 @@ class DashboardData {
     required this.totalGradesPending,
     required this.totalCommunication,
     required this.totalTimetableSlots,
+    required this.projectsCount,
+    required this.tasksCount,
+    required this.homeworkCount, // Added this
     this.profileCompleteness = 85, // Default 85% complete
   });
 }
@@ -187,6 +196,9 @@ Future<DashboardData> fetchDashboardData() async {
         totalGradesPending: data['totalGradesPending'] ?? 0,
         totalCommunication: data['totalCommunication'] ?? 0,
         totalTimetableSlots: data['totalTimetableSlots'] ?? 0,
+        projectsCount: data['projectsCount'] ?? 0,
+        tasksCount: data['tasksCount'] ?? 0,
+        homeworkCount: data['homeworkCount'] ?? 0, // Added this
       );
     } else {
       debugPrint('DASHBOARD: Failed to fetch stats: ${response.statusCode}');
@@ -214,6 +226,9 @@ DashboardData _emptyDashboardData() {
     totalGradesPending: 0,
     totalCommunication: 0,
     totalTimetableSlots: 0,
+    projectsCount: 0,
+    tasksCount: 0,
+    homeworkCount: 0, // Added this
   );
 }
 
@@ -520,6 +535,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
         break;
+      case 'projects':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => TeacherProjectsScreen(),
+          ),
+        );
+        break;
+      case 'tasks':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => TeacherTasksScreen(),
+          ),
+        );
+        break;
+      case 'homework': // Added this
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const HomeworkDashboardScreen(),
+          ),
+        );
+        break;
       default:
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Navigation to $label not implemented')),
@@ -653,120 +692,188 @@ class _DashboardScreenState extends State<DashboardScreen> {
     String number,
     String label, {
     VoidCallback? onTap,
+    bool showCreateButton = false,
+    VoidCallback? onCreateTap,
   }) {
     return Container(
       decoration: BoxDecoration(
+        color: Colors.white,
         borderRadius: BorderRadius.circular(15),
         boxShadow: [
           BoxShadow(
-            color: Color.fromRGBO(0, 0, 0, 0.08),
-            spreadRadius: 0,
+            color: Colors.black.withOpacity(0.06),
             blurRadius: 10,
-            offset: const Offset(0, 5),
+            offset: const Offset(0, 4),
           ),
         ],
-        border: const Border(
-          top: BorderSide(color: Color(0xFF667eea), width: 4),
-        ),
       ),
-      child: Card(
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(15),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(20).copyWith(top: 20 - 4),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.center,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(icon, style: const TextStyle(fontSize: 28)),
-                  const SizedBox(height: 10),
-                  Text(
-                    number,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF333333),
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: Color(0xFF666666),
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
+      child: Column(
+        children: [
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: const BoxDecoration(
+              color: Color(0xFF667eea),
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
               ),
             ),
           ),
-        ),
+          Expanded(
+            child: Stack(
+              children: [
+                InkWell(
+                  borderRadius: const BorderRadius.only(
+                    bottomLeft: Radius.circular(15),
+                    bottomRight: Radius.circular(15),
+                  ),
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(icon, style: const TextStyle(fontSize: 24)),
+                          const SizedBox(height: 6),
+                          Text(
+                            number,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF333333),
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          Text(
+                            label,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                // Create button overlay
+                if (showCreateButton && onCreateTap != null)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: onCreateTap,
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF667eea), Color(0xFF764ba2)],
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF667eea).withOpacity(0.3),
+                                blurRadius: 4,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.add,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildClassCard(ClassData classItem) {
-    return Card(
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFdee2e6), width: 2),
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
-      elevation: 0,
-      color: const Color(0xFFf8f9fa),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Text(
-              classItem.name,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF333333),
+      child: Column(
+        children: [
+          Container(
+            height: 4,
+            decoration: const BoxDecoration(
+              color: Color(0xFF667eea),
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
               ),
-              textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 15),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Expanded(
-                  child: _buildClassStat(
-                    classItem.students.toString(),
-                    'Students',
-                    const Color(0xFF667eea),
+                Text(
+                  classItem.name,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF333333),
                   ),
+                  textAlign: TextAlign.center,
                 ),
-                Expanded(
-                  child: _buildClassStat(
-                    classItem.subjects.length.toString(),
-                    'Subjects',
-                    const Color(0xFF667eea),
-                  ),
+                const SizedBox(height: 15),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: _buildClassStat(
+                        classItem.students.toString(),
+                        'Students',
+                        const Color(0xFF667eea),
+                      ),
+                    ),
+                    Expanded(
+                      child: _buildClassStat(
+                        classItem.subjects.length.toString(),
+                        'Subjects',
+                        const Color(0xFF667eea),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 15),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: classItem.subjects
+                      .map((subject) => _buildSubjectTag(subject))
+                      .toList(),
                 ),
               ],
             ),
-            const SizedBox(height: 15),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
-              children: classItem.subjects
-                  .map((subject) => _buildSubjectTag(subject))
-                  .toList(),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -816,6 +923,496 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
+
+  // Create Project Dialog
+  void _showCreateProjectDialog() async {
+    final TextEditingController titleController = TextEditingController();
+    final TextEditingController descriptionController = TextEditingController();
+    final TextEditingController classController = TextEditingController();
+    final TextEditingController sectionController = TextEditingController();
+    final TextEditingController submissionDateController = TextEditingController();
+    
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF667eea), Color(0xFF764ba2)],
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.folder, color: Colors.white, size: 24),
+              ),
+              const SizedBox(width: 12),
+              const Text(
+                'Create New Project',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: titleController,
+                  decoration: InputDecoration(
+                    labelText: 'Project Title',
+                    hintText: 'Enter project title',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    prefixIcon: const Icon(Icons.title),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: descriptionController,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: 'Description',
+                    hintText: 'Enter project description',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    prefixIcon: const Icon(Icons.description),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: classController,
+                        decoration: InputDecoration(
+                          labelText: 'Class',
+                          hintText: 'e.g., Class 10',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          prefixIcon: const Icon(Icons.class_),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: TextField(
+                        controller: sectionController,
+                        decoration: InputDecoration(
+                          labelText: 'Section',
+                          hintText: 'e.g., A, B, C',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          prefixIcon: const Icon(Icons.group),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: submissionDateController,
+                  decoration: InputDecoration(
+                    labelText: 'Submission Date',
+                    hintText: 'Select submission date',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    prefixIcon: const Icon(Icons.calendar_today),
+                  ),
+                  readOnly: true,
+                  onTap: () async {
+                    final DateTime? picked = await showDatePicker(
+                      context: context,
+                      initialDate: DateTime.now(),
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked != null) {
+                      submissionDateController.text = DateFormat('yyyy-MM-dd').format(picked);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (titleController.text.isNotEmpty) {
+                  try {
+                    // Get or create class first
+                    int? classId;
+                    if (classController.text.isNotEmpty && sectionController.text.isNotEmpty) {
+                      try {
+                        // Try to find existing class
+                        final classResponse = await api.ApiService.authenticatedRequest(
+                          'teacher/classes/?name=${classController.text}&section=${sectionController.text}',
+                          method: 'GET',
+                        );
+                        
+                        if (classResponse.statusCode == 200) {
+                          final classList = json.decode(classResponse.body);
+                          if (classList is List && classList.isNotEmpty) {
+                            classId = classList[0]['id'];
+                          }
+                        }
+                      } catch (e) {
+                        debugPrint('Error finding class: $e');
+                      }
+                    }
+
+                    // Prepare project data matching backend expectations
+                    final Map<String, dynamic> projectData = {
+                      'title': titleController.text,
+                      'description': descriptionController.text,
+                      'subject': classController.text.isNotEmpty 
+                          ? '${classController.text} ${sectionController.text}'.trim() 
+                          : 'General',
+                      'due_date': submissionDateController.text.isNotEmpty 
+                          ? '${submissionDateController.text}T23:59:59Z'
+                          : DateTime.now().add(const Duration(days: 7)).toIso8601String(),
+                    };
+
+                    // Add class_obj if we found one
+                    if (classId != null) {
+                      projectData['class_obj'] = classId;
+                    }
+
+                    debugPrint('Creating project with data: $projectData');
+
+                    // Make API call to create project
+                    final response = await api.ApiService.authenticatedRequest(
+                      'teacher/projects/',
+                      method: 'POST',
+                      body: projectData,
+                    );
+
+                    debugPrint('Project creation response: ${response.statusCode} - ${response.body}');
+
+                    if (response.statusCode == 201 || response.statusCode == 200) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Project "${titleController.text}" created successfully!'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                        Navigator.of(context).pop();
+                        // Refresh dashboard data
+                        setState(() {
+                          _dashboardData = fetchDashboardData();
+                        });
+                      }
+                    } else {
+                      if (context.mounted) {
+                        final errorBody = response.body;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Failed to create project: $errorBody'),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                      }
+                    }
+                  } catch (e) {
+                    debugPrint('Exception creating project: $e');
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Error creating project: $e'),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
+                  }
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Please enter a project title'),
+                      backgroundColor: Colors.orange,
+                    ),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF667eea),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: const Text('Create'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+
+  // Create Task Dialog
+  void _showCreateTaskDialog() {
+    final TextEditingController titleController = TextEditingController();
+    final TextEditingController descriptionController = TextEditingController();
+    final TextEditingController classController = TextEditingController();
+    final TextEditingController sectionController = TextEditingController();
+    final TextEditingController submissionDateController = TextEditingController();
+    
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF667eea), Color(0xFF764ba2)],
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.task_alt, color: Colors.white, size: 24),
+              ),
+              const SizedBox(width: 12),
+              const Text(
+                'Create New Task',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: titleController,
+                  decoration: InputDecoration(
+                    labelText: 'Task Title',
+                    hintText: 'Enter task title',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    prefixIcon: const Icon(Icons.title),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: descriptionController,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: 'Description',
+                    hintText: 'Enter task description',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    prefixIcon: const Icon(Icons.description),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: classController,
+                        decoration: InputDecoration(
+                          labelText: 'Class',
+                          hintText: 'e.g., Class 10A',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          prefixIcon: const Icon(Icons.class_),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: TextField(
+                        controller: sectionController,
+                        decoration: InputDecoration(
+                          labelText: 'Section',
+                          hintText: 'e.g., A, B, C',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          prefixIcon: const Icon(Icons.group),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: submissionDateController,
+                  decoration: InputDecoration(
+                    labelText: 'Submission Date',
+                    hintText: 'Select submission date',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    prefixIcon: const Icon(Icons.calendar_today),
+                  ),
+                  readOnly: true,
+                  onTap: () async {
+                    final DateTime? picked = await showDatePicker(
+                      context: context,
+                      initialDate: DateTime.now(),
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked != null) {
+                      submissionDateController.text = DateFormat('yyyy-MM-dd').format(picked);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (titleController.text.isNotEmpty) {
+                  try {
+                    // Get or create class first
+                    int? classId;
+                    if (classController.text.isNotEmpty && sectionController.text.isNotEmpty) {
+                      try {
+                        // Try to find existing class
+                        final classResponse = await api.ApiService.authenticatedRequest(
+                          'teacher/classes/?name=${classController.text}&section=${sectionController.text}',
+                          method: 'GET',
+                        );
+                        
+                        if (classResponse.statusCode == 200) {
+                          final classList = json.decode(classResponse.body);
+                          if (classList is List && classList.isNotEmpty) {
+                            classId = classList[0]['id'];
+                          }
+                        }
+                      } catch (e) {
+                        debugPrint('Error finding class: $e');
+                      }
+                    }
+
+                    // Prepare task data matching backend expectations
+                    final Map<String, dynamic> taskData = {
+                      'title': titleController.text,
+                      'description': descriptionController.text,
+                      'subject': classController.text.isNotEmpty 
+                          ? '${classController.text} ${sectionController.text}'.trim() 
+                          : 'General',
+                      'category': 'homework',
+                      'priority': 'medium',
+                      'due_date': submissionDateController.text.isNotEmpty 
+                          ? submissionDateController.text
+                          : DateFormat('yyyy-MM-dd').format(DateTime.now().add(const Duration(days: 7))),
+                    };
+
+                    // Add class_obj if we found one
+                    if (classId != null) {
+                      taskData['class_obj'] = classId;
+                    }
+
+                    debugPrint('Creating task with data: $taskData');
+
+                    // Make API call to create task
+                    final response = await api.ApiService.authenticatedRequest(
+                      'teacher/tasks/',
+                      method: 'POST',
+                      body: taskData,
+                    );
+
+                    debugPrint('Task creation response: ${response.statusCode} - ${response.body}');
+
+                    if (response.statusCode == 201 || response.statusCode == 200) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Task "${titleController.text}" created successfully!'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
+                        Navigator.of(context).pop();
+                        // Refresh dashboard data
+                        setState(() {
+                          _dashboardData = fetchDashboardData();
+                        });
+                      }
+                    } else {
+                      if (context.mounted) {
+                        final errorBody = response.body;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Failed to create task: $errorBody'),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                      }
+                    }
+                  } catch (e) {
+                    debugPrint('Exception creating task: $e');
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Error creating task: $e'),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
+                  }
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Please enter a task title'),
+                      backgroundColor: Colors.orange,
+                    ),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF667eea),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: const Text('Create'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
 
   void _showAttendanceModal(DateTime date) {
     final data = _generateAttendanceData(date);
@@ -973,30 +1570,53 @@ class _DashboardScreenState extends State<DashboardScreen> {
   ) {
     return Container(
       decoration: BoxDecoration(
-        color: backgroundColor,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border(left: BorderSide(color: borderColor, width: 5)),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(icon, style: const TextStyle(fontSize: 20)),
-          const SizedBox(height: 5),
-          Text(
-            number.toString(),
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF666666),
+        ],
+      ),
+      child: Column(
+        children: [
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: borderColor,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(12),
+                topRight: Radius.circular(12),
+              ),
             ),
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+          ),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(icon, style: const TextStyle(fontSize: 22)),
+                const SizedBox(height: 4),
+                Text(
+                  number.toString(),
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                ),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -1205,7 +1825,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 childAspectRatio: 1.2,
                               ),
                           itemCount:
-                              11, // FIX: Increased to 11 for all modules + Profile
+                              14, // FIX: Increased to 14 for all modules + Profile + Homework
                           itemBuilder: (context, index) {
                             // Build stats defensively to avoid runtime null errors
                             List<Map<String, String>> stats;
@@ -1276,10 +1896,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ),
                                   'label': 'time-table',
                                 },
+                                {
+                                  'icon': '🔮',
+                                  'number': _safeNumber(dyn.projectsCount),
+                                  'label': 'projects',
+                                },
+                                {
+                                  'icon': '✅',
+                                  'number': _safeNumber(dyn.tasksCount),
+                                  'label': 'tasks',
+                                },
+                                {
+                                  'icon': '📚',
+                                  'number': _safeNumber(dyn.homeworkCount),
+                                  'label': 'homework',
+                                },
                               ];
                             } catch (e) {
                               stats = List.generate(
-                                11,
+                                13,
                                 (i) => {
                                   'icon': 'ℹ️',
                                   'number': '0',
@@ -1287,12 +1922,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 },
                               );
                             }
+                            
+                            // Determine if this card should have a create button
+                            final label = stats[index]['label']!;
+                            final bool shouldShowCreateButton = 
+                                label.toLowerCase() == 'projects' || 
+                                label.toLowerCase() == 'tasks';
+                            
+                            VoidCallback? createCallback;
+                            if (label.toLowerCase() == 'projects') {
+                              createCallback = _showCreateProjectDialog;
+                            } else if (label.toLowerCase() == 'tasks') {
+                              createCallback = _showCreateTaskDialog;
+                            }
+                            
                             return _buildStatCard(
                               stats[index]['icon']!,
                               stats[index]['number']!,
                               stats[index]['label']!,
                               onTap: () =>
                                   _navigateToScreen(stats[index]['label']!),
+                              showCreateButton: shouldShowCreateButton,
+                              onCreateTap: createCallback,
                             );
                           },
                         ),
@@ -2279,24 +2930,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildPerformanceStat(String value, String label, Color color) {
     return Container(
-      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: const Color(0xFFf8f9fa),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 14, color: Color(0xFF666666)),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
+        ],
+      ),
+      child: Column(
+        children: [
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
               color: color,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(12),
+                topRight: Radius.circular(12),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(15),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

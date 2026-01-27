@@ -43,12 +43,11 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
   final _nationalityController = TextEditingController();
   final _subjectSpecializationController = TextEditingController();
   final _emergencyContactController = TextEditingController();
-  bool _isLoadingDepartments = false;
   String? _gender;
   String? _bloodGroup;
   bool _isClassTeacher = false;
   String? _classTeacherClass;
-  String? _classTeacherGrade;
+  String? _classTeacherSection;
   
   DateTime? _dob;
   DateTime? _joiningDate;
@@ -105,7 +104,7 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
       _emergencyContactController.text = data['emergency_contact'] as String? ?? '';
       _isClassTeacher = data['is_class_teacher'] as bool? ?? false;
       _classTeacherClass = data['class_teacher_class'] as String?;
-      _classTeacherGrade = data['class_teacher_grade'] as String?;
+      _classTeacherSection = data['class_teacher_section'] as String?;
       
       if (data['dob'] != null) {
         _dob = DateTime.tryParse(data['dob']);
@@ -130,7 +129,6 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
     _firstNameController.dispose();
     _lastNameController.dispose();
     _qualificationController.dispose();
-
     _mobileNoController.dispose();
     _emailController.dispose();
       _addressController.dispose();
@@ -187,8 +185,8 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
         'is_class_teacher': _isClassTeacher,
         if (_isClassTeacher && _classTeacherClass != null && _classTeacherClass!.isNotEmpty) 
           'class_teacher_class': _classTeacherClass,
-        if (_isClassTeacher && _classTeacherGrade != null && _classTeacherGrade!.isNotEmpty) 
-          'class_teacher_grade': _classTeacherGrade,
+        if (_isClassTeacher && _classTeacherSection != null && _classTeacherSection!.isNotEmpty) 
+          'class_teacher_section': _classTeacherSection,
         'subject_specialization': _subjectSpecializationController.text.trim(),
         'emergency_contact': _emergencyContactController.text.trim(),
       };
@@ -340,7 +338,7 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
                             _isClassTeacher = value;
                             if (!value) {
                               _classTeacherClass = null;
-                              _classTeacherGrade = null;
+                              _classTeacherSection = null;
                             }
                           });
                         },
@@ -350,10 +348,10 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
                             _classTeacherClass = value;
                           });
                         },
-                        classTeacherGrade: _classTeacherGrade,
-                        onClassTeacherGradeChanged: (value) {
+                        classTeacherSection: _classTeacherSection,
+                        onClassTeacherSectionChanged: (value) {
                           setState(() {
-                            _classTeacherGrade = value;
+                            _classTeacherSection = value;
                           });
                         },
                         subjectSpecializationController: _subjectSpecializationController,
@@ -466,8 +464,8 @@ class _FormCard extends StatelessWidget {
   final ValueChanged<bool> onIsClassTeacherChanged;
   final String? classTeacherClass;
   final ValueChanged<String?> onClassTeacherClassChanged;
-  final String? classTeacherGrade;
-  final ValueChanged<String?> onClassTeacherGradeChanged;
+  final String? classTeacherSection;
+  final ValueChanged<String?> onClassTeacherSectionChanged;
   final TextEditingController subjectSpecializationController;
   final TextEditingController emergencyContactController;
   final Uint8List? photoBytes;
@@ -503,8 +501,8 @@ class _FormCard extends StatelessWidget {
     required this.onIsClassTeacherChanged,
     required this.classTeacherClass,
     required this.onClassTeacherClassChanged,
-    required this.classTeacherGrade,
-    required this.onClassTeacherGradeChanged,
+    required this.classTeacherSection,
+    required this.onClassTeacherSectionChanged,
     required this.subjectSpecializationController,
     required this.emergencyContactController,
     required this.photoBytes,
@@ -921,7 +919,7 @@ class _FormCard extends StatelessWidget {
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       decoration: InputDecoration(
-                        labelText: 'Grade *',
+                        labelText: 'Section *',
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -929,15 +927,15 @@ class _FormCard extends StatelessWidget {
                         fillColor: Colors.white,
                         prefixIcon: const Icon(Icons.star),
                       ),
-                      initialValue: classTeacherGrade,
+                      initialValue: classTeacherSection,
                       items: const [
-                        DropdownMenuItem(value: null, child: Text('Select Grade')),
-                        DropdownMenuItem(value: 'A', child: Text('Grade A')),
-                        DropdownMenuItem(value: 'B', child: Text('Grade B')),
-                        DropdownMenuItem(value: 'C', child: Text('Grade C')),
-                        DropdownMenuItem(value: 'D', child: Text('Grade D')),
+                        DropdownMenuItem(value: null, child: Text('Select Section')),
+                        DropdownMenuItem(value: 'A', child: Text('Section A')),
+                        DropdownMenuItem(value: 'B', child: Text('Section B')),
+                        DropdownMenuItem(value: 'C', child: Text('Section C')),
+                        DropdownMenuItem(value: 'D', child: Text('Section D')),
                       ],
-                      onChanged: onClassTeacherGradeChanged,
+                      onChanged: onClassTeacherSectionChanged,
                     ),
                   ),
                 ],

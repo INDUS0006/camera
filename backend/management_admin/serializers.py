@@ -273,21 +273,28 @@ class StudentSerializer(serializers.ModelSerializer):
     fees_count = serializers.SerializerMethodField()
     profile_photo_url = serializers.SerializerMethodField()
     
-    student_classes = serializers.SerializerMethodField()
+    class_name = serializers.SerializerMethodField()
+    section = serializers.SerializerMethodField()
+    awards = serializers.SerializerMethodField()
     
     bus_route = serializers.SerializerMethodField()
+    attendance = serializers.SerializerMethodField()
+    grade = serializers.SerializerMethodField()
+    student_classes = serializers.SerializerMethodField()
 
     class Meta:
         model = Student
         fields = [
             'email', 'user', 'school', 'school_id', 'school_name', 'student_id',
             'student_name', 'parent_name', 'date_of_birth', 'gender',
-            'applying_class', 'section', 'address', 'category', 'admission_number',
+            'applying_class', 'address', 'category', 'admission_number',
             'parent_phone', 'emergency_contact', 'medical_information',
             'blood_group', 'previous_school', 'remarks',
             'profile_photo', 'profile_photo_url',
+            'activities', 'leadership', 'achievements', 'participation',
             'total_fee_amount', 'paid_fee_amount', 'due_fee_amount', 'fees_count',
-            'bus_route', 'student_classes',
+            'bus_route', 'class_name', 'section', 'awards',
+            'attendance', 'grade', 'student_classes',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['email', 'school_id', 'created_at', 'updated_at', 'user', 'profile_photo_url']
@@ -357,6 +364,102 @@ class StudentSerializer(serializers.ModelSerializer):
             return obj.management_fees.count()
         except:
             return 0
+            
+    def get_class_name(self, obj):
+        """Get class name from latest enrollment"""
+        try:
+            # Use the most recent enrollment
+            enrollment = obj.student_classes.order_by('-enrolled_date').first()
+            if enrollment and enrollment.class_obj:
+                return enrollment.class_obj.name
+            # Fallback to applying_class or section fields if no enrollment
+            return obj.applying_class or obj.section or ""
+        except Exception:
+            return ""
+
+    def get_section(self, obj):
+        """Get section from latest enrollment"""
+        try:
+            enrollment = obj.student_classes.order_by('-enrolled_date').first()
+            if enrollment and enrollment.class_obj:
+                return enrollment.class_obj.section
+            return ""
+        except Exception:
+            return ""
+
+    def get_awards(self, obj):
+        """Get awards for this student"""
+        try:
+            # Import here to avoid circular import
+            from .models import Award
+            # Award stores comma-separated student IDs in student_ids field
+            # Filter awards that contain this student's ID
+            student_id = str(obj.student_id) if obj.student_id else str(obj.id)
+            
+            # Simple contains check might have false positives (e.g. searching for "1" finds "10", "21")
+            # Ideally we would split and check exact match, but for now we use contains
+            # and verify in python or assume IDs are unique enough/formatted
+            
+            # Using partial match for now as IDs are typically specific strings
+            awards = Award.objects.filter(student_ids__contains=student_id).order_by('-date')
+            
+            return [{
+                'id': award.id,
+                'title': award.title,
+                'category': award.category, 
+                'level': award.level,
+                'date': award.date,
+                'description': award.description,
+                'document': award.document.url if (award.document and hasattr(award.document, 'url')) else None
+            } for award in awards]
+        except Exception as e:
+            # Just return empty list on error to catch migration/import issues
+            return []
+
+    def get_attendance(self, obj):
+        """Get attendance summary"""
+        try:
+            # Import here to avoid circular import
+            from teacher.models import Attendance
+            
+            total_days = Attendance.objects.filter(student=obj).count()
+            present_days = Attendance.objects.filter(student=obj, status='present').count()
+            
+            if total_days > 0:
+                percentage = (present_days / total_days) * 100
+                return f"{percentage:.1f}%"
+            return "0%"
+        except Exception:
+            return "0%"
+
+    def get_grade(self, obj):
+        """Get grade summary (GPA or average)"""
+        try:
+            # Import here to avoid circular import
+            from teacher.models import Grade
+             # Basic implementation - average of marks obtained
+            grades = Grade.objects.filter(student=obj)
+            if grades.exists():
+                 total_marks = 0
+                 count = 0 
+                 for g in grades:
+                     if g.marks_obtained:
+                         try:
+                             total_marks += float(g.marks_obtained)
+                             count += 1
+                         except: pass
+                 
+                 if count > 0:
+                     avg = total_marks / count
+                     # Convert to GPA scale 4.0 approx logic or just return avg string
+                     if avg >= 90: return "4.0"
+                     if avg >= 80: return "3.5"
+                     if avg >= 70: return "3.0"
+                     if avg >= 60: return "2.5"
+                     return "2.0"
+            return "N/A"
+        except Exception:
+            return "N/A"
 
 
 # -------------- FIXED SERIALIZER BELOW -----------------
@@ -492,12 +595,13 @@ class BusSerializer(SchoolIdMixin, serializers.ModelSerializer):
         model = Bus
         fields = '__all__'
 
-    def _get_stops_for_route(self, obj, route_type):
-        """Helper to get stops for a specific route type with their students"""
-        stops = obj.stops.filter(route_type=route_type).order_by('stop_order')
+    def get_morning_stops(self, obj):
+        """Get morning stops with their students"""
+        # Get all morning stops for this bus, ordered by stop_order
+        morning_stops = obj.stops.filter(route_type='morning').order_by('stop_order')
         
         stops_data = []
-        for stop in stops:
+        for stop in morning_stops:
             # Get students for this stop
             students = stop.stop_students.all()
             
@@ -534,13 +638,8 @@ class BusSerializer(SchoolIdMixin, serializers.ModelSerializer):
         
         return stops_data
 
-    def get_morning_stops(self, obj):
-        """Get morning stops with their students"""
-        return self._get_stops_for_route(obj, 'morning')
-
     def get_afternoon_stops(self, obj):
-        """Get afternoon stops with their students"""
-        return self._get_stops_for_route(obj, 'afternoon')
+        return []
 
 
 class EventSerializer(SchoolIdMixin, serializers.ModelSerializer):

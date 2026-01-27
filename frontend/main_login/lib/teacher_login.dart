@@ -390,13 +390,164 @@ class _TeacherLoginPageState extends State<TeacherLoginPage> {
                           // Validation is handled by backend
                           validator: (value) => null,
                         ),
-                        const SizedBox(height: 32),
+                        
+                        // Forgot Password Link
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () {
+                              // Show forgot password dialog
+                              showDialog(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('Forgot Password'),
+                                  content: const Text(
+                                    'Please contact your administrator to reset your password.',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context),
+                                      child: const Text('OK'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                            child: const Text(
+                              'Forgot Password?',
+                              style: TextStyle(
+                                color: Color(0xFF667EEA),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                        
+                        const SizedBox(height: 8),
 
                         // Login Button
                         SizedBox(
                           height: 55,
                           child: ElevatedButton(
-                            onPressed: _isLoading ? null : _handleLogin,
+                            onPressed: _isLoading ? null : () async {
+                              // All validation and login logic is handled by the backend
+                              setState(() {
+                                _isLoading = true;
+                              });
+
+                              final authService = AuthService();
+                              final result = await authService.login(
+                                email: _emailController.text.trim(),
+                                password: _passwordController.text,
+                                role: 'teacher',
+                              );
+
+                              setState(() {
+                                _isLoading = false;
+                              });
+
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(result['message'] ?? 'Login attempt completed'),
+                                    backgroundColor: result['success']
+                                        ? const Color(0xFF667EEA)
+                                        : Colors.red,
+                                  ),
+                                );
+
+                                if (result['success']) {
+                                  // Check if user needs to create password
+                                  final needsPasswordCreation = result['needs_password_creation'] as bool? ?? false;
+                                  
+                                  if (needsPasswordCreation) {
+                                    // Navigate to create password page
+                                    final passwordCreated = await Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => CreatePasswordPage(
+                                          role: 'teacher',
+                                          userData: result['user'],
+                                          tokens: result['tokens'],
+                                          routes: result['routes'],
+                                        ),
+                                      ),
+                                    );
+                                    
+                                    // If password was created successfully, navigate to dashboard
+                                    if (passwordCreated == true && mounted) {
+                                      Navigator.pushReplacement(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => const teacher.TeacherDashboardApp(),
+                                        ),
+                                      );
+                                    }
+                                  } else {
+                                          // Cache school details if available
+                                          try {
+                                            final user = result['user'];
+                                            if (user != null && user is Map) {
+                                              final prefs = await SharedPreferences.getInstance();
+                                              
+                                              // Try to extract school name
+                                              String? schoolName = user['school_name']?.toString();
+                                              
+                                              // Check department -> school
+                                              if (schoolName == null && user['department'] is Map) {
+                                                final dept = user['department'];
+                                                if (dept['school'] is Map) {
+                                                  schoolName = dept['school']['school_name']?.toString() ?? 
+                                                             dept['school']['name']?.toString();
+                                                }
+                                              }
+                                              
+                                              // Check direct school object
+                                              if (schoolName == null && user['school'] is Map) {
+                                                schoolName = user['school']['school_name']?.toString() ?? 
+                                                           user['school']['name']?.toString();
+                                              }
+                                              
+                                              if (schoolName != null && schoolName.isNotEmpty) {
+                                                await prefs.setString('school_name', schoolName);
+                                              }
+                                              
+                                              // Try to extract logo URL
+                                              String? logoUrl = user['logo_url']?.toString();
+                                              
+                                              // Check department -> school -> logo_url
+                                              if (logoUrl == null && user['department'] is Map) {
+                                                final dept = user['department'];
+                                                if (dept['school'] is Map) {
+                                                  logoUrl = dept['school']['logo_url']?.toString();
+                                                }
+                                              }
+                                              
+                                              // Check direct school object -> logo_url
+                                              if (logoUrl == null && user['school'] is Map) {
+                                                logoUrl = user['school']['logo_url']?.toString();
+                                              }
+                                              
+                                              if (logoUrl != null && logoUrl.isNotEmpty) {
+                                                await prefs.setString('logo_url', logoUrl);
+                                              }
+                                            }
+                                          } catch (e) {
+                                            debugPrint('Error caching school details: $e');
+                                          }
+
+                                          // Navigate to Teacher dashboard
+                                          Navigator.pushReplacement(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => const teacher.TeacherDashboardApp(),
+                                      ),
+                                    );
+                                  }
+                                }
+                              }
+                            },
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF667EEA),
                               shape: RoundedRectangleBorder(

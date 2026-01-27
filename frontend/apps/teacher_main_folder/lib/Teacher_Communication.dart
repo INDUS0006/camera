@@ -45,7 +45,7 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String? _selectedClassFilter;
-  String? _selectedGradeFilter;
+  String? _selectedSectionFilter;
   bool _showTeachersOnly = false;
   bool _showGroupsOnly = false;
   
@@ -65,7 +65,7 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
   final ScrollController _scrollController = ScrollController();
   
   static const List<String> _availableClasses = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
-  static const List<String> _availableGrades = ['A', 'B', 'C', 'D'];
+  static const List<String> _availableSections = ['A', 'B', 'C', 'D'];
 
   @override
   void initState() {
@@ -288,7 +288,7 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
           
           final className = studentMap['applying_class'] as String? ?? 
                            studentMap['class_name'] as String? ?? '';
-          final grade = studentMap['section'] as String? ?? '';
+          final section = studentMap['section'] as String? ?? '';
 
           // Get student's school_id for filtering
           final studentSchoolId = studentMap['school_id']?.toString();
@@ -304,7 +304,7 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
               username: username.isNotEmpty ? username : studentId,
               type: ContactType.student,
               className: className,
-              grade: grade,
+              section: section,
               avatar: _getInitials(displayName),
             );
             _messages[studentId] = [];
@@ -509,11 +509,11 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
         }
       }
       
-      // Grade filter - normalize comparison
-      if (_selectedGradeFilter != null) {
-        final contactGrade = (contact.grade ?? '').trim().toUpperCase();
-        final filterGrade = _selectedGradeFilter!.trim().toUpperCase();
-        if (contactGrade != filterGrade) return false;
+      // Section filter - normalize comparison
+      if (_selectedSectionFilter != null) {
+        final contactSection = (contact.section ?? '').trim().toUpperCase();
+        final filterSection = _selectedSectionFilter!.trim().toUpperCase();
+        if (contactSection != filterSection) return false;
       }
       
       return true;
@@ -577,11 +577,11 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
           return false;
         }
       }
-      // Grade filter - normalize comparison
-      if (_selectedGradeFilter != null) {
-        final groupGrade = (group.grade ?? '').trim().toUpperCase();
-        final filterGrade = _selectedGradeFilter!.trim().toUpperCase();
-        if (groupGrade != filterGrade) return false;
+      // Section filter - normalize comparison
+      if (_selectedSectionFilter != null) {
+        final groupSection = (group.section ?? '').trim().toUpperCase();
+        final filterSection = _selectedSectionFilter!.trim().toUpperCase();
+        if (groupSection != filterSection) return false;
       }
       return true;
     }).toList()..sort((a, b) => a.name.compareTo(b.name));
@@ -861,7 +861,7 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
               username: group.id,
               type: ContactType.group,
               className: group.className,
-              grade: group.grade,
+              section: group.section,
               avatar: '👥',
             );
             _messages[group.id] = [];
@@ -958,16 +958,16 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: DropdownButton<String>(
-                                value: _selectedGradeFilter,
-                                hint: const Text('All Grades', style: TextStyle(fontSize: 13)),
+                                value: _selectedSectionFilter,
+                                hint: const Text('All Sections', style: TextStyle(fontSize: 13)),
                                 isExpanded: true,
                                 underline: const SizedBox(),
                                 items: [
-                                  const DropdownMenuItem(value: null, child: Text('All Grades')),
-                                  ..._availableGrades.map((g) => 
+                                  const DropdownMenuItem(value: null, child: Text('All Sections')),
+                                  ..._availableSections.map((g) => 
                                     DropdownMenuItem(value: g, child: Text(g))),
                                 ],
-                                onChanged: (v) => setState(() => _selectedGradeFilter = v),
+                                onChanged: (v) => setState(() => _selectedSectionFilter = v),
                               ),
                             ),
                           ),
@@ -1074,9 +1074,9 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
                   const SizedBox(height: 4),
                   Text(
                     contact.type == ContactType.student
-                        ? '${contact.className ?? ''} ${contact.grade ?? ''}'.trim().isEmpty
+                        ? '${contact.className ?? ''} ${contact.section ?? ''}'.trim().isEmpty
                             ? 'Student'
-                            : '${contact.className ?? ''} ${contact.grade ?? ''}'.trim()
+                            : '${contact.className ?? ''} ${contact.section ?? ''}'.trim()
                         : contact.subject ?? 'Teacher',
                     style: TextStyle(
                       fontSize: 13,
@@ -1203,9 +1203,9 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
                     const SizedBox(height: 2),
                     Text(
                       contact.type == ContactType.student
-                          ? '${contact.className ?? ''} ${contact.grade ?? ''}'.trim().isEmpty
+                          ? '${contact.className ?? ''} ${contact.section ?? ''}'.trim().isEmpty
                               ? 'Student'
-                              : '${contact.className ?? ''} ${contact.grade ?? ''}'.trim()
+                              : '${contact.className ?? ''} ${contact.section ?? ''}'.trim()
                           : contact.subject ?? 'Teacher',
                       style: TextStyle(fontSize: 13, color: Colors.grey[600]),
                     ),
@@ -1465,7 +1465,7 @@ class ChatContact {
   final ContactType type;
   final String avatar;
   String? className;
-  String? grade;
+  String? section;
   String? subject;
 
   ChatContact({
@@ -1475,7 +1475,7 @@ class ChatContact {
     required this.type,
     required this.avatar,
     this.className,
-    this.grade,
+    this.section,
     this.subject,
   });
 }
@@ -1501,14 +1501,14 @@ class ChatGroup {
   final String name;
   final List<String> memberIds;
   String? className;
-  String? grade;
+  String? section;
 
   ChatGroup({
     required this.id,
     required this.name,
     required this.memberIds,
     this.className,
-    this.grade,
+    this.section,
   });
 }
 
@@ -1532,7 +1532,7 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
   final TextEditingController _searchController = TextEditingController();
   final Set<String> _selectedIds = {};
   String? _selectedClass;
-  String? _selectedGrade;
+  String? _selectedSection;
   String _searchQuery = '';
 
   @override
@@ -1570,7 +1570,7 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
       name: _nameController.text.trim(),
       memberIds: _selectedIds.toList(),
       className: _selectedClass,
-      grade: _selectedGrade,
+      section: _selectedSection,
     );
 
     widget.onGroupCreated(group);
@@ -1646,13 +1646,13 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: DropdownButton<String>(
-                      value: _selectedGrade,
-                      hint: const Text('Select Grade'),
+                      value: _selectedSection,
+                      hint: const Text('Select Section'),
                       isExpanded: true,
                       underline: const SizedBox(),
-                      items: _TeacherCommunicationScreenState._availableGrades.map((g) => 
+                      items: _TeacherCommunicationScreenState._availableSections.map((g) => 
                         DropdownMenuItem(value: g, child: Text(g))).toList(),
-                      onChanged: (v) => setState(() => _selectedGrade = v),
+                      onChanged: (v) => setState(() => _selectedSection = v),
                     ),
                   ),
                 ),
@@ -1698,9 +1698,9 @@ class _CreateGroupDialogState extends State<CreateGroupDialog> {
                           },
                           title: Text(contact.name),
                           subtitle: Text(
-                            '${contact.className ?? ''} ${contact.grade ?? ''}'.trim().isEmpty
+                            '${contact.className ?? ''} ${contact.section ?? ''}'.trim().isEmpty
                                 ? 'Student'
-                                : '${contact.className ?? ''} ${contact.grade ?? ''}'.trim(),
+                                : '${contact.className ?? ''} ${contact.section ?? ''}'.trim(),
                           ),
                         );
                       },
@@ -2092,9 +2092,9 @@ class _ChatScreenState extends State<_ChatScreen> {
                   const SizedBox(height: 2),
                   Text(
                     widget.contact.type == ContactType.student
-                        ? '${widget.contact.className ?? ''} ${widget.contact.grade ?? ''}'.trim().isEmpty
+                        ? '${widget.contact.className ?? ''} ${widget.contact.section ?? ''}'.trim().isEmpty
                             ? 'Student'
-                            : '${widget.contact.className ?? ''} ${widget.contact.grade ?? ''}'.trim()
+                            : '${widget.contact.className ?? ''} ${widget.contact.section ?? ''}'.trim()
                         : widget.contact.subject ?? 'Teacher',
                     style: const TextStyle(
                       color: Colors.white70,

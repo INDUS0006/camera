@@ -16,6 +16,10 @@ router.register(r'exams', views.ExamViewSet, basename='exam')
 router.register(r'grades', views.GradeViewSet, basename='grade')
 router.register(r'timetable', views.TimetableViewSet, basename='timetable')
 router.register(r'study-materials', views.StudyMaterialViewSet, basename='studymaterial')
+router.register(r'projects', views.ProjectViewSet, basename='project')
+router.register(r'student-projects', views.StudentProjectViewSet, basename='studentproject')
+router.register(r'tasks', views.TaskViewSet, basename='task')
+router.register(r'homework', views.HomeworkViewSet, basename='homework')
 
 urlpatterns = [
     path('', include(router.urls)),

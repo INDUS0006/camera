@@ -135,6 +135,50 @@ class ApiService {
     }
   }
 
+  /// Fetch classes assigned to the current teacher
+  static Future<List<dynamic>> fetchTeacherClasses() async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http
+          .get(Uri.parse('http://127.0.0.1:8000/api/teacher/classes/'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+      
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is List) return data;
+        if (data is Map && data.containsKey('results')) return data['results'] as List;
+        return [];
+      }
+      debugPrint('Failed to fetch teacher classes: ${resp.statusCode}');
+      return [];
+    } catch (e) {
+      debugPrint('Error fetching teacher classes: $e');
+      return [];
+    }
+  }
+
+  /// Fetch students for a specific class ID
+  static Future<List<dynamic>> fetchClassStudents(int classId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http
+          .get(Uri.parse('http://127.0.0.1:8000/api/teacher/class-students/?class_obj=$classId'), headers: headers)
+          .timeout(const Duration(seconds: 15));
+      
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is List) return data;
+        if (data is Map && data.containsKey('results')) return data['results'] as List;
+        return [];
+      }
+      debugPrint('Failed to fetch class students: ${resp.statusCode}');
+      return [];
+    } catch (e) {
+      debugPrint('Error fetching class students: $e');
+      return [];
+    }
+  }
+
   /// Fetch all communications for the teacher
   static Future<List<dynamic>> fetchCommunications() async {
     try {
@@ -273,14 +317,7 @@ class ApiService {
       return [];
     }
   }
-  static Future<List<dynamic>> fetchTeacherClasses() async {
-    final headers = await _getAuthHeaders();
-    final resp = await http.get(Uri.parse('$teacherBase/classes/'), headers: headers);
-    if (resp.statusCode == 200) {
-      return jsonDecode(resp.body) as List<dynamic>;
-    }
-    return [];
-  }
+
 
   static Future<List<dynamic>> fetchTeacherExams() async {
     final headers = await _getAuthHeaders();

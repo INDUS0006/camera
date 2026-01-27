@@ -8,6 +8,10 @@ import 'forgot_password_flow.dart';
 import 'dart:math';
 import 'dart:developer' as dev;
 
+import 'package:management_org/main.dart' as management;
+import 'create_password.dart';
+import 'financial_login.dart';
+
 void main() {
   runApp(const ManagementLoginPage());
 }
@@ -336,13 +340,127 @@ class _ManagementLoginPageState extends State<ManagementLoginPage> {
                           // Validation is handled by backend
                           validator: (value) => null,
                         ),
-                        const SizedBox(height: 32),
+                        
+                        // Forgot Password Link
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () {
+                              // Show forgot password dialog
+                              showDialog(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('Forgot Password'),
+                                  content: const Text(
+                                    'Please contact your administrator to reset your password.',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context),
+                                      child: const Text('OK'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                            child: const Text(
+                              'Forgot Password?',
+                              style: TextStyle(
+                                color: Color(0xFF667EEA),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                        
+                        const SizedBox(height: 8),
 
                         // Login Button
                         SizedBox(
                           height: 55,
                           child: ElevatedButton(
-                            onPressed: _isLoading ? null : _handleLogin,
+                            onPressed: _isLoading ? null : () async {
+                              // All validation and login logic is handled by the backend
+                              setState(() {
+                                _isLoading = true;
+                              });
+
+                              final authService = AuthService();
+                              final result = await authService.login(
+                                email: _emailController.text.trim(),
+                                password: _passwordController.text,
+                                role: 'management',
+                              );
+
+                              setState(() {
+                                _isLoading = false;
+                              });
+
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(result['message'] ?? 'Login attempt completed'),
+                                    backgroundColor: result['success']
+                                        ? const Color(0xFF667EEA)
+                                        : Colors.red,
+                                  ),
+                                );
+
+                                if (result['success']) {
+                                  // Check if user needs to create password
+                                  final needsPasswordCreation = result['needs_password_creation'] as bool? ?? false;
+                                  
+                                  if (needsPasswordCreation) {
+                                    // Navigate to create password page
+                                    final passwordCreated = await Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => CreatePasswordPage(
+                                          role: 'management',
+                                          userData: result['user'],
+                                          tokens: result['tokens'],
+                                          routes: result['routes'],
+                                        ),
+                                      ),
+                                    );
+                                    
+                                    // If password was created successfully, navigate to dashboard
+                                    if (passwordCreated == true && mounted) {
+                                      Navigator.pushAndRemoveUntil(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => const management.SchoolManagementApp(),
+                                        ),
+                                        (route) => false, // Remove all previous routes
+                                      );
+                                    }
+                                  } else {
+                                    // Navigate to Management dashboard - completely replace the app
+                                    String? initialRoute;
+                                    if (result['routes'] != null && result['routes']['dashboard_route'] != null) {
+                                      final backendRoute = result['routes']['dashboard_route'] as String;
+                                      // Map backend route to flutter route
+                                      if (backendRoute.contains('/fees')) {
+                                        initialRoute = '/fees';
+                                      } else if (backendRoute.contains('/dashboard')) {
+                                        initialRoute = '/dashboard';
+                                      }
+                                    }
+                                    
+                                    Navigator.pushAndRemoveUntil(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => management.SchoolManagementApp(
+                                          initialRoute: initialRoute,
+                                        ),
+                                      ),
+                                      (route) => false, // Remove all previous routes
+                                    );
+                                  }
+                                }
+                              }
+                            },
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF667EEA),
                               shape: RoundedRectangleBorder(
@@ -370,6 +488,9 @@ class _ManagementLoginPageState extends State<ManagementLoginPage> {
                           ),
                         ),
                         const SizedBox(height: 16),
+
+                        
+                        // Forgot Password Link
                         Center(
                           child: TextButton(
                             onPressed: () => _showForgotPasswordDialog(context),
@@ -378,6 +499,44 @@ class _ManagementLoginPageState extends State<ManagementLoginPage> {
                               style: TextStyle(
                                 color: Color(0xFF667EEA),
                                 fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 8),
+
+                        // Financial Login Link
+                        Center(
+                          child: TextButton(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => FinancialLoginPage(),
+                                ),
+                              );
+                            },
+                            child: RichText(
+                              text: const TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: 'Need financial access? ',
+                                    style: TextStyle(
+                                      color: Colors.black54,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: 'Financial Login',
+                                    style: TextStyle(
+                                      color: Color(0xFF667EEA),
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),

@@ -14,6 +14,8 @@ router.register(r'fees', views.FeeViewSet, basename='fee')
 router.register(r'communications', views.CommunicationViewSet, basename='communication')
 router.register(r'chat-messages', views.ChatMessageViewSet, basename='chatmessage')
 router.register(r'dashboard', views.StudentDashboardViewSet, basename='dashboard')
+router.register(r'projects', views.StudentProjectViewSet, basename='project')
+router.register(r'tasks', views.StudentTaskViewSet, basename='task')
 
 urlpatterns = [
     path('student-profile/', views.student_profile, name='student-profile'),

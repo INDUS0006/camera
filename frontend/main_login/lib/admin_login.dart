@@ -240,13 +240,119 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                           // Validation is handled by backend
                           validator: (value) => null,
                         ),
-                        const SizedBox(height: 32),
+                        
+                        // Forgot Password Link
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () {
+                              // Show forgot password dialog
+                              showDialog(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('Forgot Password'),
+                                  content: const Text(
+                                    'Please contact your administrator to reset your password.',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context),
+                                      child: const Text('OK'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                            child: const Text(
+                              'Forgot Password?',
+                              style: TextStyle(
+                                color: Color(0xFF667EEA),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                        
+                        const SizedBox(height: 8),
 
                         // Login Button
                         SizedBox(
                           height: 55,
                           child: ElevatedButton(
-                            onPressed: _isLoading ? null : _handleLogin,
+                            onPressed: _isLoading
+                                ? null
+                                : () async {
+                                    // All validation and login logic is handled by the backend
+                                    setState(() {
+                                      _isLoading = true;
+                                    });
+
+                                    final authService = AuthService();
+                                    final result = await authService.login(
+                                      email: _emailController.text.trim(),
+                                      password: _passwordController.text,
+                                      role: 'admin',
+                                    );
+
+                                    setState(() {
+                                      _isLoading = false;
+                                    });
+
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            result['message'] ??
+                                                'Login attempt completed',
+                                          ),
+                                          backgroundColor: result['success']
+                                              ? const Color(0xFF667EEA)
+                                              : Colors.red,
+                                        ),
+                                      );
+
+                                      if (result['success']) {
+                                        // Check if user needs to create password
+                                        final needsPasswordCreation = result['needs_password_creation'] as bool? ?? false;
+                                        
+                                        if (needsPasswordCreation) {
+                                          // Navigate to create password page
+                                          final passwordCreated = await Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (context) => CreatePasswordPage(
+                                                role: 'admin',
+                                                userData: result['user'],
+                                                tokens: result['tokens'],
+                                                routes: result['routes'],
+                                              ),
+                                            ),
+                                          );
+                                          
+                                          // If password was created successfully, navigate to dashboard
+                                          if (passwordCreated == true && mounted) {
+                                            Navigator.pushReplacement(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (context) => const super_admin.AdminDashboardApp(),
+                                              ),
+                                            );
+                                          }
+                                        } else {
+                                          // Navigate to Super Admin dashboard
+                                          Navigator.pushReplacement(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (context) => const super_admin.AdminDashboardApp(),
+                                            ),
+                                          );
+                                        }
+                                      }
+                                    }
+                                  },
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF667EEA),
                               shape: RoundedRectangleBorder(

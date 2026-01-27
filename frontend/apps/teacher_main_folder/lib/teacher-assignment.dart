@@ -1382,80 +1382,60 @@ class _AssignmentDashboardScreenState extends State<AssignmentDashboardScreen> {
     Color accentColor,
     IconData icon,
   ) {
-    final LinearGradient gradient = LinearGradient(
-      colors: [accentColor.withValues(alpha: 0.2), accentColor.withValues(alpha: 0.0)],
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-    );
-
     return Container(
+      width: 160,
+      height: 110,
       decoration: BoxDecoration(
+        color: Colors.white,
         borderRadius: BorderRadius.circular(15),
-        border: Border(top: BorderSide(color: Colors.blue.shade500, width: 4)),
         boxShadow: [
           BoxShadow(
-            color: accentColor.withValues(alpha: 0.2),
-            spreadRadius: 1,
-            blurRadius: 8,
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
             offset: const Offset(0, 4),
           ),
         ],
-        gradient: gradient,
       ),
-      child: Card(
-        elevation: 0,
-        color: Colors.white,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          // Match the outer container border radius
-          borderRadius: BorderRadius.circular(15),
-          // Keep the existing light side border
-          side: BorderSide(color: accentColor.withValues(alpha: 0.2), width: 1),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(15.0).copyWith(
-            top: 15.0 - 4.0,
-          ), // Adjust padding slightly for the border thickness
-          child: Column(
-            // CrossAxisAlignment is now centered, and text alignment is centered.
-            crossAxisAlignment: CrossAxisAlignment.center,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // Icon with colored background
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, color: contentColor, size: 24),
+      child: Column(
+        children: [
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: accentColor,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
               ),
-              const SizedBox(height: 10),
-              // Value
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: contentColor,
-                  height: 1.2,
-                ),
-                textAlign: TextAlign.center, // Center the text itself
-              ),
-              // Label
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey,
-                  fontWeight: FontWeight.w500,
-                ),
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center, // Center the label text
-              ),
-            ],
+            ),
           ),
-        ),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: contentColor, size: 24),
+                const SizedBox(height: 6),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: contentColor,
+                  ),
+                ),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

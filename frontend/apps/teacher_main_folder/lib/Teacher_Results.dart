@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:math';
 import 'package:main_login/main.dart' as main_login;
 import 'teacher-profile.dart';
+import 'services/api_service.dart' as api;
 
 // --- Data Models ---
 
@@ -86,43 +87,15 @@ class EnterResultsScreen extends StatefulWidget {
 }
 
 class _EnterResultsScreenState extends State<EnterResultsScreen> {
-  // Mock Data
-  final List<Class> _mockClasses = [
-    Class('class-10a', 'Class 10A', [
-      'Mathematics',
-      'Science',
-      'English',
-      'History',
-      'Geography',
-    ]),
-    Class('class-11b', 'Class 11B', [
-      'Physics',
-      'Chemistry',
-      'Mathematics',
-      'English',
-      'Computer Science',
-    ]),
-    Class('class-9c', 'Class 9C', [
-      'Mathematics',
-      'Science',
-      'English',
-      'Social Studies',
-    ]),
-    Class('class-12a', 'Class 12A', [
-      'Physics',
-      'Chemistry',
-      'Biology',
-      'Mathematics',
-      'English',
-    ]),
-  ];
+  // Real Data
+  List<Class> _classes = [];
 
   // Form State
   String? _selectedClassId;
   String? _selectedSubject;
   String? _selectedExamType;
   final TextEditingController _dateController = TextEditingController(
-    text: '2025-11-19', // Mocking the date shown in the screenshot
+    text: _getTodayDate(),
   );
   final TextEditingController _totalMarksController = TextEditingController(
     text: '100',
@@ -133,37 +106,50 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
   final _setupFormKey = GlobalKey<FormState>();
 
   // Results State
-  // Initializing with mock data matching the screenshot to test the layout
-  ExamDetails? _currentExamDetails = ExamDetails(
-    classId: 'class-11b',
-    className: 'Class 11B',
-    subject: 'Chemistry',
-    examType: 'Final Exam',
-    examDate: '2025-11-19',
-    totalMarks: 100,
-    passingMarks: 40,
-  );
-  List<StudentResult> _currentStudents = List.generate(
-    10, // Generate 10 mock students for initial view
-    (i) => StudentResult(
-      id: 'S${i + 1}',
-      name: 'Student ${i + 1}',
-      rollNumber: 'R${i + 1}',
-    ),
-  );
+  ExamDetails? _currentExamDetails; // Start null for manual selection
+  List<StudentResult> _currentStudents = [];
   bool _isLoading = false;
 
-  // ignore: unused_element
+  @override
+  void initState() {
+    super.initState();
+    _loadClasses();
+  }
+  
   static String _getTodayDate() {
     return DateTime.now().toIso8601String().split('T').first;
   }
 
+  Future<void> _loadClasses() async {
+    try {
+      final data = await api.ApiService.fetchTeacherClasses();
+      setState(() {
+        _classes = data.map<Class>((json) {
+           // Safely handle id as String
+           final id = json['id'].toString(); 
+           final name = "${json['name']} - ${json['section']}";
+           // Use subjects from API if available, else defaults
+           List<String> subjs = ['General'];
+           if (json['subjects'] != null && (json['subjects'] as List).isNotEmpty) {
+              subjs = (json['subjects'] as List).map((e) => e.toString()).toList();
+           } else {
+             // Fallback subjects
+             subjs = ['Mathematics', 'Science', 'English', 'History', 'Geography', 'Physics', 'Chemistry', 'Biology'];
+           }
+           return Class(id, name, subjs);
+        }).toList();
+      });
+    } catch (e) {
+      debugPrint('Error loading classes: $e');
+      _showSnackBar('Failed to load classes', isError: true);
+    }
+  }
+
   // --- Utility Functions ---
 
-  Class? get _selectedClass => _mockClasses.firstWhere(
+  Class? get _selectedClass => _classes.isEmpty ? null : _classes.firstWhere(
     (cls) => cls.id == _selectedClassId,
-    orElse: () =>
-        _mockClasses.first, // Fallback, though typically checked via validation
+    orElse: () => _classes.first,
   );
 
   // --- Business Logic ---
@@ -186,7 +172,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     }
 
     _currentExamDetails = ExamDetails(
-      classId: _selectedClassId ?? 'class-11b',
+      classId: _selectedClassId!,
       className: selectedClass.name,
       subject: _selectedSubject ?? 'N/A',
       examType: _selectedExamType ?? 'N/A',
@@ -195,39 +181,37 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
       passingMarks: int.parse(_passingMarksController.text),
     );
 
-    // Simulate Network Delay
-    await Future.delayed(const Duration(milliseconds: 1500));
-
-    // Generate mock students
-    final random = Random();
-    const firstNames = ['John', 'Jane', 'Michael', 'Sarah', 'David', 'Emily'];
-    const lastNames = [
-      'Smith',
-      'Johnson',
-      'Williams',
-      'Brown',
-      'Jones',
-      'Garcia',
-    ];
-    final numStudents = random.nextInt(10) + 20;
-
-    List<StudentResult> generatedStudents = [];
-    for (int i = 0; i < numStudents; i++) {
-      final firstName = firstNames[random.nextInt(firstNames.length)];
-      final lastName = lastNames[random.nextInt(lastNames.length)];
-      generatedStudents.add(
-        StudentResult(
-          id: 'student-${i + 1}',
-          name: '$firstName $lastName',
-          rollNumber: 'R${(i + 1).toString().padLeft(3, '0')}',
-        ),
-      );
+    try {
+      // Fetch students from API
+      // We need to parse the class ID as int if the API expects int
+      final classIdInt = int.tryParse(_selectedClassId ?? '0') ?? 0;
+      final studentsData = await api.ApiService.fetchClassStudents(classIdInt);
+      
+      List<StudentResult> fetchedStudents = [];
+      for (var s in studentsData) {
+         // Handle nested structure: class-student object contains 'student' object
+         final studentObj = s['student'] ?? s; 
+         final name = studentObj['student_name'] ?? studentObj['name'] ?? 'Unknown';
+         final id = studentObj['id']?.toString() ?? '0';
+         final roll = studentObj['roll_number'] ?? studentObj['student_id'] ?? 'N/A';
+         
+         fetchedStudents.add(StudentResult(
+           id: id,
+           name: name,
+           rollNumber: roll,
+         ));
+      }
+      
+      setState(() {
+        _currentStudents = fetchedStudents;
+        _isLoading = false;
+      });
+      
+    } catch (e) {
+       debugPrint('Error loading students: $e');
+       _showSnackBar('Failed to load students', isError: true);
+       setState(() => _isLoading = false);
     }
-
-    setState(() {
-      _currentStudents = generatedStudents;
-      _isLoading = false;
-    });
   }
 
   void _updateStudentResult(String studentId, String marksText) {
@@ -531,10 +515,10 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
                           : constraints.maxWidth,
                       child: _buildDropdownField(
                         'Select Class',
-                        _mockClasses.map((cls) => cls.name).toList(),
+                        _classes.map((cls) => cls.name).toList(),
                         (value) {
                           setState(() {
-                            _selectedClassId = _mockClasses
+                            _selectedClassId = _classes
                                 .firstWhere((cls) => cls.name == value)
                                 .id;
                             _selectedSubject =

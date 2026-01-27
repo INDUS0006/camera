@@ -92,7 +92,7 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
   @override
   void initState() {
     super.initState();
-    _allEvents = [..._indianPublicHolidays];
+    _allEvents = [..._academicEvents, ..._indianPublicHolidays];
     _currentDate = DateTime.now();
     _currentMonth = _currentDate.month;
     _currentYear = _currentDate.year;
@@ -103,6 +103,7 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
     );
     _loadEvents();
   }
+
 
   Future<void> _loadEvents() async {
     try {
@@ -127,16 +128,18 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
         return;
       }
 
-      // 2. Fetch Data (Exams, Events, Activities)
+      // 2. Fetch Data (Exams, Events, Activities, Attendance)
       final List<dynamic> results = await Future.wait([
         ApiService.fetchStudentExams(studentId: studentId),
         ApiService.fetchAllEvents(studentId: studentId),
         ApiService.fetchActivities(studentId: studentId),
+        ApiService.fetchAttendanceHistory(studentId: studentId), // Added Attendance fetch
       ]);
 
       final exams = results[0] as List<dynamic>?;
       final events = results[1] as List<dynamic>?;
       final activities = results[2] as List<dynamic>?;
+      final attendance = results[3] as Map<String, dynamic>?; // Attendance result
       
       List<AcademicEvent> fetchedEvents = [];
 
@@ -159,8 +162,6 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
       if (events != null) {
         fetchedEvents.addAll(events.map((e) {
              DateTime date = DateTime.tryParse(e['start_datetime'] ?? e['date'] ?? '') ?? DateTime.now();
-             // Map backend category to calendar type if possible, else default to 'meeting' or 'activity'
-             // Backend cats: Academic, Sports, Cultural, Administrative, Career, Other
              String type = 'activity';
              String cat = (e['category'] ?? '').toString().toLowerCase();
              if (cat == 'administrative' || cat == 'meeting') type = 'meeting';
@@ -179,7 +180,6 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
       // Process Activities
       if (activities != null) {
         fetchedEvents.addAll(activities.map((a) {
-             // Activities might not have a single date, but usually 'start_date'
              DateTime date = DateTime.tryParse(a['start_date'] ?? '') ?? DateTime.now();
              return AcademicEvent(
                id: a['id'] is int ? a['id'] : int.tryParse(a['id'].toString()) ?? 0,
@@ -189,6 +189,48 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
                description: "${a['category'] ?? 'Activity'} - ${a['description'] ?? ''}",
              );
         }));
+      }
+
+      // Process Attendance
+      if (attendance != null && attendance['history'] != null) {
+        final history = attendance['history'] as List;
+        debugPrint('Attendance History Count: ${history.length}'); // DEBUG
+        
+        for (var record in history) {
+           final dateStr = record['date'];
+           final status = record['status']?.toString().toLowerCase();
+           final date = DateTime.tryParse(dateStr ?? '');
+           
+           debugPrint('Processing Record: Date=$dateStr, Status=$status, ParsedDate=$date'); // DEBUG
+           
+           if (date != null && status != null) {
+             // Mapping Logic: 'present' -> Green, 'absent' -> Red
+             String type = '';
+             // ... rest of logic
+             String title = '';
+             
+             if (status == 'present') {
+               type = 'attendance_present';
+               title = 'Present';
+             } else if (status == 'absent') {
+               type = 'attendance_absent';
+               title = 'Absent';
+             } else if (status == 'late') {
+               type = 'attendance_late';
+               title = 'Late';
+             }
+
+             if (type.isNotEmpty) {
+                fetchedEvents.add(AcademicEvent(
+                  id: 90000 + date.day, // Pseudo-ID
+                  title: title,
+                  date: date,
+                  type: type,
+                  description: 'Attendance: $status',
+                ));
+             }
+           }
+        }
       }
 
       if (mounted) {
@@ -285,6 +327,13 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
         return Colors.green.shade700;
       case 'meeting':
         return Colors.blue.shade700;
+        // Attendance Colors
+      case 'attendance_present':
+        return Colors.green.shade600;
+      case 'attendance_absent':
+        return Colors.red.shade600;
+      case 'attendance_late':
+        return Colors.orange.shade800;
       default:
         return Colors.grey.shade600;
     }
@@ -302,32 +351,44 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
     final monthAbbrev = DateFormat.MMM().format(DateTime.now());
 
     return Container(
-      width: 140, // Fixed width for horizontal scroll
+      width: 140,
+      height: 110, // Matching the requested rectangle look
       margin: const EdgeInsets.only(right: 12),
-      child: Card(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        elevation: 4,
-        color: Colors.white, // Solid white background
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: 16,
-            horizontal: 8,
-          ), // Adjusted padding
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // 1. Icon/Image Slot (Mimicking the image UI)
-              SizedBox(
-                height: 32, // Fixed size for the icon row
-                child: isCalendarCard
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: iconAndNumberColor,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                isCalendarCard
                     ? Stack(
-                        // Mimic the calendar icon with date overlay
                         alignment: Alignment.center,
                         children: [
                           Icon(
                             Icons.calendar_month,
-                            size: 32,
+                            size: 28,
                             color: iconAndNumberColor,
                           ),
                           Positioned(
@@ -335,18 +396,18 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
                             child: Text(
                               monthAbbrev,
                               style: const TextStyle(
-                                fontSize: 10,
+                                fontSize: 8,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.red,
                               ),
                             ),
                           ),
                           Positioned(
-                            bottom: 6,
+                            bottom: 5,
                             child: Text(
                               DateTime.now().day.toString(),
                               style: const TextStyle(
-                                fontSize: 14,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w900,
                                 color: Colors.black,
                               ),
@@ -354,33 +415,29 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
                           ),
                         ],
                       )
-                    : Icon(icon, size: 32, color: iconAndNumberColor),
-              ),
-
-              // 2. Number
-              const SizedBox(height: 8),
-              Text(
-                number,
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: iconAndNumberColor,
+                    : Icon(icon, size: 28, color: iconAndNumberColor),
+                const SizedBox(height: 6),
+                Text(
+                  number,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: iconAndNumberColor,
+                  ),
                 ),
-                textAlign: TextAlign.center,
-              ),
-
-              // 3. Label
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: const TextStyle(fontSize: 13, color: Color(0xFF666666)),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -422,6 +479,8 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
       {'label': 'Holiday', 'color': Colors.amber.shade400},
       {'label': 'Activity', 'color': Colors.green.shade400},
       {'label': 'Meeting', 'color': Colors.blue.shade700},
+      {'label': 'Present', 'color': Colors.green.shade600},
+      {'label': 'Absent', 'color': Colors.red.shade600},
     ];
 
     return Padding(

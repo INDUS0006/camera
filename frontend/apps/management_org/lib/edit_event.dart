@@ -24,7 +24,8 @@ class _EditEventPageState extends State<EditEventPage> {
   DateTime? _startDatetime;
   DateTime? _endDatetime;
   String? _selectedCategory;
-  // REMOVED: _selectedStatus, _selectedDate, _timeController
+  String _selectedStatus = 'Upcoming'; // Required: Kept from gudisa
+  // Note: _timeController and _selectedDate are removed in favor of _startDatetime
 
 
   final List<String> _categories = [
@@ -58,8 +59,7 @@ class _EditEventPageState extends State<EditEventPage> {
         location: _locationController.text,
         organizer: _organizerController.text,
         participants: _participantsController.text,
-        // Status is computed or hidden in edit
-        status: null, 
+        status: _selectedStatus, // Use the status variable from gudisa 
         description: _descriptionController.text,
       );
 
@@ -553,7 +553,6 @@ class _EditEventPageState extends State<EditEventPage> {
                                             width: isTwoColumns
                                                 ? (constraints.maxWidth - 30) / 2
                                                 : constraints.maxWidth,
-
                                             child: _LabeledField(
                                               label: 'Location',
                                               child: TextFormField(

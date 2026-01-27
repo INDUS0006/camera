@@ -126,12 +126,23 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
            _selectedDate.day == now.day;
   }
   
+  // Restriction logic: Today only and 1 hour window
+  bool get _isEditable {
+    if (!_isToday) return false;
+    
+    final now = DateTime.now();
+    // 1-hour window logic: Using 11:00 AM cutoff as a proxy for "1 hour after school start"
+    if (now.hour >= 11) return false; 
+    
+    return true;
+  }
+  
+  int? _currentClassId; // To store the class ID returned by backend for saving
+  
   List<Student> _students = [];
   final Map<dynamic, AttendanceStatus> _attendanceRecords = {};
   final Map<dynamic, String> _remarks = {};
-  
   bool _isLoading = false;
-  int? _currentClassId; // To store the class ID returned by backend for saving
   // _isClassLocked removed
   
   // API Config
@@ -157,26 +168,8 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
       );
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        
-        // Check if Class Teacher
-        if (data['is_class_teacher'] == true) {
-             final assignedClass = data['class_teacher_class'];
-             final assignedSection = data['class_teacher_section']; // Note: Backend uses 'class_teacher_grade' sometimes, but standardized to 'section'
-             
-             // Check against 'class_teacher_grade' if 'class_teacher_section' is missing (legacy)
-             final effectiveSection = assignedSection ?? data['class_teacher_grade'];
-
-             if (assignedClass != null && effectiveSection != null) {
-               setState(() {
-                 _selectedClass = assignedClass;
-                 _selectedSection = effectiveSection;
-                 // _isClassLocked = true; // REMOVED LOCK
-               });
-               // Auto-fetch students
-               _fetchStudents();
-             }
-        }
+        // Profile fetched successfully. 
+        // We no longer auto-fill class/section here to allow manual selection.
       }
     } catch (e) {
       print('Error fetching profile: $e');
@@ -489,7 +482,7 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
                         context: context,
                         initialDate: _selectedDate,
                         firstDate: DateTime(2020),
-                        lastDate: DateTime(2030),
+                        lastDate: DateTime.now(), // Block future dates
                       );
                       if (picked != null) {
                         setState(() {
@@ -538,30 +531,51 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
 
   Widget _buildStatCard(String label, int count, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+      padding: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.3), width: 1),
         boxShadow: [
           BoxShadow(
-            color: color.withOpacity(0.1),
+            color: Colors.black.withOpacity(0.04),
             blurRadius: 8,
-            offset: const Offset(0, 4),
+            offset: const Offset(0, 2),
           ),
         ],
       ),
       child: Column(
         children: [
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(12),
+                topRight: Radius.circular(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           Text(
             label,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, overflow: TextOverflow.ellipsis),
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 11,
+              color: Colors.grey.shade600,
+              overflow: TextOverflow.ellipsis,
+            ),
             maxLines: 1,
+            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             count.toString(),
-            style: TextStyle(fontSize: 24, color: color, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 22,
+              color: color,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ],
       ),
@@ -586,7 +600,7 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
               'Student Records',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
-            if (_isToday)
+            if (_isEditable)
               ElevatedButton.icon(
                 onPressed: _saveAttendance,
                 icon: const Icon(Icons.save, color: Colors.white, size: 20),
@@ -601,18 +615,22 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(
-                  color: Colors.orange.shade100,
+                  color: _isToday ? Colors.red.shade100 : Colors.orange.shade100,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.orange),
+                  border: Border.all(color: _isToday ? Colors.red : Colors.orange),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.history, color: Colors.orange.shade800, size: 20),
+                    Icon(
+                      _isToday ? Icons.timer_off : Icons.history, 
+                      color: _isToday ? Colors.red.shade800 : Colors.orange.shade800, 
+                      size: 20
+                    ),
                     const SizedBox(width: 8),
                     Text(
-                      'Viewing History',
+                      _isToday ? 'Today (Expired - 1hr over)' : 'Viewing History',
                       style: TextStyle(
-                        color: Colors.orange.shade800,
+                        color: _isToday ? Colors.red.shade800 : Colors.orange.shade800,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -682,8 +700,8 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.edit_note, color: Colors.blue),
-                  onPressed: () => _showEditRemarkDialog(student),
-                  tooltip: 'Edit Remarks',
+                  onPressed: _isEditable ? () => _showEditRemarkDialog(student) : null,
+                  tooltip: _isEditable ? 'Edit Remarks' : 'Locked',
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -728,7 +746,7 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
   Widget _buildStatusButton(Student student, AttendanceStatus status, String label, Color color) {
     final isSelected = _attendanceRecords[student.id] == status;
     return InkWell(
-      onTap: () => _updateAttendance(student.id, status),
+      onTap: _isEditable ? () => _updateAttendance(student.id, status) : null,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10),

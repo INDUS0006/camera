@@ -251,7 +251,7 @@ class _GradesDashboardState extends State<GradesDashboard> {
   };
 
   // State variables for filters
-  String? selectedClass = 'X'; // Default to 'X'
+  String? selectedClass; // Removed default 'X'
   String? selectedSection; // New state for section
   String? selectedSubject = allSubjects.first;
   String? selectedAssignment = 'midterm';
@@ -280,9 +280,7 @@ class _GradesDashboardState extends State<GradesDashboard> {
   @override
   void initState() {
     super.initState();
-    // Initialize section based on default class
-    selectedSection = mockSections[selectedClass]?.first;
-    _loadGrades();
+    // No longer auto-filling or auto-loading. Teachers select manually.
   }
 
   void _loadGrades() {
@@ -410,81 +408,62 @@ class _GradesDashboardState extends State<GradesDashboard> {
   Widget _buildStatCard(
     String label,
     String value,
-    Color
-    color, // This color affects the icon and value text, but NOT the border
+    Color color,
     IconData icon,
   ) {
-    // Define the uniform blue color for the top border
-    const Color uniformBlueBorderColor = Color(0xFF3B82F6); // Royal Blue
-
-    // Fixed width for horizontal scrolling
-    return SizedBox(
+    return Container(
       width: 175,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: const Border(
-            // FIXED BLUE TOP BORDER
-            top: BorderSide(color: uniformBlueBorderColor, width: 5.0),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.grey.withValues(alpha: 0.2),
-              spreadRadius: 1,
-              blurRadius: 5,
-              offset: const Offset(0, 3),
+        ],
+      ),
+      child: Column(
+        children: [
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: const BoxDecoration(
+              color: Color(0xFF667eea),
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(12),
+                topRight: Radius.circular(12),
+              ),
             ),
-          ],
-        ),
-        child: Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
           ),
-          color: Colors.transparent, // Use Container color
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+          Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      icon,
-                      size: 25,
-                      color: color,
-                    ), // Icon uses dynamic color
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: Colors.grey,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
+                Icon(icon, color: color, size: 22),
+                const SizedBox(height: 4),
                 Text(
                   value,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+                Text(
+                  label,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.w900,
-                    color: color, // Value text uses dynamic color
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
                   ),
                 ),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }

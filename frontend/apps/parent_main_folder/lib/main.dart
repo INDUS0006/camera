@@ -11,7 +11,8 @@ import 'parent-academics.dart';
 import 'parent-bus.dart';
 import 'parent-calendar.dart';
 import 'parent-daily-task.dart';
-import 'parent-Activities.dart';
+import 'parent-Activities.dart' as activities;
+import 'parent-Extracurricular.dart';
 import 'parent-gallery.dart';
 import 'parent-homework.dart';
 import 'parent-projects.dart';
@@ -164,40 +165,78 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _fetchAttendance({String? studentId}) async {
     try {
       final idToUse = studentId ?? _studentId;
-      debugPrint('Step: _fetchAttendance called. Provided: $studentId, Cached: $_studentId, Using: $idToUse');
+      debugPrint('DEBUG_ATT: Fetching attendance. Provided: $studentId, Member: $_studentId, Using: $idToUse');
       
       final data = await api.ApiService.fetchAttendanceHistory(studentId: idToUse);
-      debugPrint('Step: _fetchAttendance Response: $data');
+      debugPrint('DEBUG_ATT: Raw Response: ${jsonEncode(data)}');
+      debugPrint('DEBUG_ATT: API Response keys: ${data?.keys}');
       
       if (data != null && mounted) {
         setState(() {
           // Update history list
           if (data['history'] != null) {
             mockData.attendanceHistory = List<Map<String, dynamic>>.from(data['history']);
+            debugPrint('DEBUG_ATT: Loaded ${mockData.attendanceHistory.length} records');
           }
           
           // Update stats
           if (data['stats'] != null) {
             String newRate = '${data['stats']['percentage']}%';
-            
-            // Safeguard: If we already have a valid rate and the new one is 0% or empty, 
-            // check if we really want to overwrite (maybe bad fetch). 
-            // For now, valid is anything not 0.0% if we consistently have data.
-            // Actually, simply trusting the backend is usually best, but if we suspect race conditions:
-            if (_attendanceRate != '0%' && (newRate == '0%' || newRate == '0.0%')) {
-                debugPrint('WARNING: Attempting to overwrite valid rate $_attendanceRate with 0%. Ignoring for safety.');
-            } else {
-                _attendanceRate = newRate;
-                debugPrint('Step: _fetchAttendance Updated Rate: $_attendanceRate');
-            }
-          } else {
-             debugPrint('Step: _fetchAttendance Stats is NULL');
-             // Do NOT reset _attendanceRate here if it was already set
+            _attendanceRate = newRate;
+            debugPrint('DEBUG_ATT: Rate updated: $_attendanceRate');
+          }
+          
+          if (studentId != null || _studentId != null) {
+              _showSnackBar('Fetched attendance for Student ID: ${idToUse ?? "Unknown"}');
           }
         });
       }
     } catch (e) {
-      debugPrint('Error fetching attendance: $e');
+      debugPrint('DEBUG_ATT: Error: $e');
+    }
+  }
+
+  Future<void> _fetchHomework({String? studentId}) async {
+    try {
+      final idToUse = studentId ?? _studentId;
+      debugPrint('Fetching homework for dashboard. ID: $idToUse');
+      final homework = await api.ApiService.fetchHomework(studentId: idToUse);
+      
+      if (homework != null && mounted) {
+        setState(() {
+          final currentAttendanceHistory = mockData.attendanceHistory;
+          final currentRecentEvents = mockData.recentEvents;
+          
+          List<Map<String, String>> homeworkData = [];
+          for (var item in homework) {
+            homeworkData.add({
+              'id': item['id'].toString(),
+              'title': item['title'] ?? '',
+              'subject': item['subject'] ?? '',
+              'dueDate': item['dueDate'] ?? '',
+              'status': item['status'] ?? 'pending',
+            });
+          }
+
+          mockData = DashboardData(
+            userName: mockData.userName,
+            totalHomework: homeworkData.length.toString(),
+            upcomingTests: mockData.upcomingTests,
+            totalResults: mockData.totalResults,
+            academicsScore: mockData.academicsScore,
+            extracurricularCount: mockData.extracurricularCount,
+            feesStatus: mockData.feesStatus,
+            busDetails: mockData.busDetails,
+            homework: homeworkData,
+            tests: mockData.tests,
+            results: mockData.results,
+            recentEvents: mockData.recentEvents, // Correctly preserve
+          );
+          mockData.attendanceHistory = currentAttendanceHistory; // Correctly restore
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetching homework for dashboard: $e');
     }
   }
 
@@ -403,6 +442,16 @@ class _HomeScreenState extends State<HomeScreen> {
       // Update UI
       if (mounted) {
         setState(() {});
+        // PERSIST: Save student ID to SharedPreferences so child screens can find it
+        if (_studentId != null) {
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString('selected_student_id', _studentId!);
+            debugPrint('Step: Persisted selected_student_id: $_studentId');
+          } catch (e) {
+            debugPrint('Error persisting student ID: $e');
+          }
+        }
       }
       
       // If school name or logo is missing, try to load it
@@ -423,6 +472,7 @@ class _HomeScreenState extends State<HomeScreen> {
         debugPrint('Fetching specific data for student: $_studentId');
         await _fetchAttendance(studentId: _studentId);
         await _fetchExams(studentId: _studentId);
+        await _fetchHomework(studentId: _studentId); // Added
         await _fetchRecentEvents(studentId: _studentId);
         await _fetchActivities(studentId: _studentId);
         dataFetched = true;
@@ -430,6 +480,7 @@ class _HomeScreenState extends State<HomeScreen> {
          debugPrint('No student ID found, attempting fetch without ID (Student user context)');
          await _fetchAttendance(); 
          await _fetchExams();
+         await _fetchHomework(); // Added
          await _fetchRecentEvents();
          await _fetchActivities();
          dataFetched = true; 
@@ -549,11 +600,13 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_studentId != null) {
           await _fetchAttendance(studentId: _studentId);
           await _fetchExams(studentId: _studentId);
+          await _fetchHomework(studentId: _studentId); // Added
           await _fetchRecentEvents(studentId: _studentId);
           await _fetchActivities(studentId: _studentId);
       } else {
           await _fetchAttendance();
           await _fetchExams();
+          await _fetchHomework(); // Added
           await _fetchRecentEvents();
           await _fetchActivities();
       }
@@ -672,7 +725,7 @@ class _HomeScreenState extends State<HomeScreen> {
         'color': const Color(0xFF764ba2),
         'action': () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => const HomeworkManagementPage()),
+          MaterialPageRoute(builder: (context) => const HomeworkDashboardScreen()),
         ),
       },
       {
@@ -692,7 +745,7 @@ class _HomeScreenState extends State<HomeScreen> {
         'color': const Color(0xFFFFC107),
         'action': () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => ActivityScreen(studentId: _studentId)),
+          MaterialPageRoute(builder: (context) => activities.ActivityScreen(studentId: _studentId)),
         ),
       },
       {
@@ -1262,23 +1315,40 @@ class _HomeScreenState extends State<HomeScreen> {
     // Real attendance data processing
     final Set<int> presentDays = {};
     final Set<int> absentDays = {};
-
+    
+    int processedCount = 0;
     for (var record in mockData.attendanceHistory) {
-      // DEBUG: Print each record to verify data
-      print('Processing attendance record: $record');
       if (record['date'] != null && record['status'] != null) {
         try {
-          final date = DateTime.parse(record['date'].toString());
+          String dateStr = record['date'].toString();
+          DateTime date;
+          if (dateStr.contains('T')) {
+            date = DateTime.parse(dateStr);
+          } else {
+            final parts = dateStr.split('-');
+            if (parts.length == 3) {
+              date = DateTime(
+                int.parse(parts[0]), 
+                int.parse(parts[1]), 
+                int.parse(parts[2])
+              );
+            } else {
+              date = DateTime.parse(dateStr);
+            }
+          }
+
           if (date.month == currentMonth + 1 && date.year == currentYear) {
-            final status = record['status'].toString().toLowerCase();
+            final status = record['status'].toString().toLowerCase().trim();
             if (status == 'present') {
               presentDays.add(date.day);
             } else if (status == 'absent') {
               absentDays.add(date.day);
+            } else if (status == 'late') {
+              presentDays.add(date.day);
             }
+            processedCount++;
           }
         } catch (e) {
-          debugPrint('Date parse error: $e');
         }
       }
     }
@@ -2034,57 +2104,61 @@ class _StatCard extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border(left: BorderSide(color: color, width: 5)),
-          boxShadow: const [
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
             BoxShadow(
-              color: Colors.black12,
-              blurRadius: 8,
-              offset: Offset(0, 4),
+              color: Colors.black.withOpacity(0.06),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 28), // Increased icon size
-            const SizedBox(height: 8),
-            // Number/Main Status (e.g., '3', '85.6%')
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                number,
-                style: const TextStyle(
-                  fontSize: 26, // Increased size
-                  fontWeight: FontWeight.w900, // Extra bold
-                  color: Colors.black,
-                  height: 1.1,
+            // Top Bar
+            Container(
+              height: 4,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(12),
+                  topRight: Radius.circular(12),
                 ),
-                maxLines: 1,
               ),
             ),
-            const SizedBox(height: 2),
-            // Label (e.g., 'Student Profile', 'Bus Details')
             Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 18, // Increased base size
-                    color: Colors.black87,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, color: color, size: 28),
+                    const SizedBox(height: 4),
+                    Text(
+                      number,
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: color.withOpacity(0.9),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Colors.black87,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2109,51 +2183,55 @@ class _PerformanceStatItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 20,
-      ), // Increased padding
+      height: 110, // Matching the requested rectangle look
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(15),
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.shade200,
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
         children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              style: TextStyle(
-                fontSize: 32, // Significantly increased size
-                fontWeight: FontWeight.w900, // Extra bold
-                color: color,
-                height: 1.0,
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 14, // Increased size
-              color: Colors.grey,
-              height: 1.0,
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade700,
+                  ),
+                ),
+              ],
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
           ),
         ],
       ),

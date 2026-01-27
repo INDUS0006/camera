@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'dart:io';
 import 'services/api_service.dart' as api;
+import 'package:core/api/api_service.dart' as core_api;
 import 'package:core/api/auth_service.dart';
 import 'package:main_login/main.dart' as main_login;
 // image_picker removed for emulator/demo builds. Image picking is simulated.
@@ -20,34 +21,56 @@ class TeacherProfileApp extends StatelessWidget {
       title: 'Teacher Profile',
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF0F2F5),
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF6366F1), // Indigo
-          secondary: const Color(0xFFEC4899), // Pink
-        ),
+        scaffoldBackgroundColor: const Color(0xFFF8F9FE), // Soft blue-grey background
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF6A1B9A)),
+        // === BOLDNESS/SHARPNESS INCREASED HERE ===
         textTheme: const TextTheme(
-          displaySmall: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.black),
-          titleLarge: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.black, letterSpacing: -0.5),
-          titleMedium: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.black87),
-          bodyLarge: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.black87),
-          bodyMedium: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.black54),
+          bodyLarge: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: Colors.black87,
+          ),
+          bodyMedium: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+          ),
+          bodySmall: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: Colors.black54,
+          ),
+          titleMedium: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: Colors.black,
+          ),
+          headlineSmall: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w900,
+            color: Colors.black,
+          ),
         ),
+        // ==========================================
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Colors.white,
+          fillColor: Colors.grey.shade100,
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+            borderRadius: BorderRadius.circular(6),
+            borderSide: BorderSide(color: Colors.grey.shade300),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+            borderRadius: BorderRadius.circular(6),
+            borderSide: BorderSide(color: Colors.grey.shade300),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFF6366F1), width: 2),
+            borderRadius: BorderRadius.circular(6),
+            borderSide: const BorderSide(color: Colors.black, width: 1),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 14,
+          ),
         ),
       ),
       home: const TeacherProfilePage(),
@@ -65,9 +88,8 @@ class TeacherProfilePage extends StatefulWidget {
   State<TeacherProfilePage> createState() => _TeacherProfilePageState();
 }
 
-class _TeacherProfilePageState extends State<TeacherProfilePage>
-    {
-  // Navigation state removed as sidebar is gone
+class _TeacherProfilePageState extends State<TeacherProfilePage> {
+
 
   // ====================== METADATA VARIABLES ==========================
   // NOTE: These are made mutable for demonstration, but should typically remain read-only in a production environment.
@@ -559,8 +581,20 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
           _input('Postal Code', postalCode, (v) => postalCode = v),
         ]),
         _inputArea('Full Address', addressFull, (v) => addressFull = v),
+
+        // Added from gudisa: Religious/Caste Details
+        const SizedBox(height: 20),
+        const Text('Religious/Caste Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         const SizedBox(height: 10),
-        _saveButton(() => _show('Personal Info Saved!')),
+        _row(isMobile, [
+          _input('Religion', religion, (v) => religion = v),
+          _input('Sub Caste', subCaste, (v) => subCaste = v),
+        ]),
+
+        const SizedBox(height: 20),
+        // Security check applied to the save button
+        if (core_api.ApiService().userRole != 'financial')
+          _saveButton(() => _show('Personal Info Saved!')),
       ],
     );
   }
@@ -576,7 +610,7 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
           _input('Department', department, (v) => department = v),
           _input('Designation', designation, (v) => designation = v),
           _input('Qualification', qualification, (v) => qualification = v),
-          _input('Joining Date (YYYY-MM-DD)', joiningDate, (v) => joiningDate = v),
+         _input('Joining Date (YYYY-MM-DD)', joiningDate, (v) => joiningDate = v),
         ]),
         const SizedBox(height: 20),
         const Text('System Assignment', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
@@ -587,6 +621,14 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
           _input('Department ID', departmentId, (v) => departmentId = v),
           _input('Employment Status', employmentStatus, (v) => employmentStatus = v),
         ]),
+        // Added System IDs from gudisa
+        const SizedBox(height: 10),
+        _row(isMobile, [
+           _input('Teacher ID', teacherId, (v) => teacherId = v),
+           _input('User ID', userId, (v) => userId = v),
+           _input('Account Active (True/False)', isActive.toString(), (v) => isActive = (v.toLowerCase() == 'true')),
+        ]),
+
         const SizedBox(height: 20),
         const Text('Subjects Specialization', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         const SizedBox(height: 10),
@@ -616,7 +658,8 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
         _row(isMobile, [
           _input('Available From', availableFrom, (v) => availableFrom = v),
           _input('Available To', availableTo, (v) => availableTo = v),
-          _input('Active Work Days (CSV)', workDays.join(', '), (v) {
+          // Used gudisa's more descriptive label
+          _input('Active Work Days (List:Monday...Saturday)', workDays.join(', '), (v) {
             try { workDays = v.split(',').map((s) => int.parse(s.trim())).toList(); } catch (_) {}
           }),
           _input('Is Class Teacher (Yes/No)', isClassTeacher ? 'Yes' : 'No', (v) => isClassTeacher = (v.toLowerCase() == 'yes')),
@@ -629,7 +672,10 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
         const SizedBox(height: 20),
         _inputArea('Notes', notes, (v) => notes = v),
         const SizedBox(height: 10),
-        _saveButton(() => _show('Professional Details Saved!')),
+        
+        // Security check applied to the save button
+        if (core_api.ApiService().userRole != 'financial')
+          _saveButton(() => _show('Professional Details Saved!')),
       ],
     );
   }
@@ -637,7 +683,6 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
   // ============================================================================
   // NOTIFICATIONS TAB
   // ============================================================================
-
   Widget _buildNotificationsTab() {
     return _buildSectionCard(
       title: 'Alert Preferences',
@@ -669,7 +714,6 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
         ),
 
         const SizedBox(height: 20),
-
         _saveButton(() => _show('Notification Preferences Saved!')),
       ],
     );
@@ -693,7 +737,6 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
             ),
           ),
         ),
-
         _readonly('School ID', schoolId),
         _readonly('Created By', createdBy),
         _readonly('Created At', createdAt),
@@ -930,7 +973,7 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
     return Wrap(
       spacing: 20,
       runSpacing: 20,
-      children: items.map((e) => SizedBox(width: 250, child: e)).toList(),
+      children: items.map((e) => SizedBox(width: 300, child: e)).toList(),
     );
   }
 
@@ -1046,13 +1089,15 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
           label,
           style: TextStyle(
             fontSize: 13,
+            
             fontWeight: FontWeight.w600,
             color: Colors.grey[700],
           ),
         ),
         const SizedBox(height: 8),
         TextFormField(
-          obscureText: obscure,
+          // initialValue removed as it was undefined
+          maxLines: 3,
           onChanged: (v) => setState(() => onChanged(v)),
           style: const TextStyle(
             fontWeight: FontWeight.w600,

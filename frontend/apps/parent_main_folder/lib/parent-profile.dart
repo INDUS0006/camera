@@ -129,7 +129,7 @@ class StudentData {
     : name = 'John Michael Smith',
       dbId = 0,
       id = 'STU-2024-001',
-      grade = 'Grade 9',
+      grade = 'Class 9',
       section = 'Section A',
       rollNumber = '25',
       dob = 'March 15, 2010',
@@ -249,7 +249,9 @@ class StudentData {
         extracurricularAchievements = '',
         extracurricularParticipation = '',
 
-        currentSubjects = [], // TODO: Fetch from timetable/classes
+
+
+        currentSubjects = _parseStudentClasses(studentJson['student_classes']), 
         awards = List<Map<String, dynamic>>.from(studentJson['awards'] ?? []),
         achievementsList = _parseAwardsToAchievements(studentJson['awards']),
         achievementsCount = (studentJson['awards'] as List?)?.length.toString() ?? '0',
@@ -260,6 +262,17 @@ class StudentData {
         profilePhotoUrl = _safeString(studentJson['profile_photo_url']).isNotEmpty 
             ? _safeString(studentJson['profile_photo_url']) 
             : (_safeString(studentJson['profile_photo']).isNotEmpty ? _safeString(studentJson['profile_photo']) : null);
+
+  static List<Map<String, String>> _parseStudentClasses(dynamic classesJson) {
+     if (classesJson == null || classesJson is! List) return [];
+     return classesJson.map((cls) {
+       return {
+         'subject': _safeString(cls['class_name']), 
+         'section': _safeString(cls['section']),
+         'teacher': 'Teacher' // Placeholder as serializer doesn't provide teacher name yet
+       };
+     }).toList().cast<Map<String, String>>();
+  }
 
   static List<Map<String, String>> _parseAwardsToAchievements(dynamic awardsJson) {
     if (awardsJson == null || awardsJson is! List) return [];
@@ -718,7 +731,6 @@ class _StudentProfilePageState extends State<StudentProfilePage> {
     );
   }
 
-  // Redefined Stat Card to match the image look (Icons and colors)
   Widget _buildStatCard(
     IconData icon,
     String number,
@@ -726,47 +738,60 @@ class _StudentProfilePageState extends State<StudentProfilePage> {
     Color accentColor,
   ) {
     return Container(
-      width: 140, // Fixed width for horizontal list
+      width: 140,
+      height: 110, // Matching the requested rectangle look
       margin: const EdgeInsets.only(right: 10),
-      child: Card(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        elevation: 1,
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(15),
-            border: Border.all(color: accentColor.withValues(alpha: 0.3), width: 1.0),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment:
-                CrossAxisAlignment.start, // Left aligned content
-            children: [
-              Row(
-                // Icon and number alignment
-                children: [
-                  Icon(icon, size: 24, color: accentColor), // Icon
-                ],
+        ],
+      ),
+      child: Column(
+        children: [
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: accentColor,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
               ),
-              const SizedBox(height: 4),
-              Text(
-                number,
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: accentColor,
-                ),
-              ), // Number
-              const SizedBox(height: 2),
-              Text(
-                label,
-                textAlign: TextAlign.left,
-                style: const TextStyle(fontSize: 12, color: Color(0xff666666)),
-              ), // Label
-            ],
+            ),
           ),
-        ),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: accentColor, size: 28),
+                const SizedBox(height: 6),
+                Text(
+                  number,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: accentColor,
+                  ),
+                ),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1134,7 +1159,7 @@ class _StudentProfilePageState extends State<StudentProfilePage> {
                   ),
 
                   _buildInfoCard('Academic Information', [
-                    {'label': 'Grade', 'value': data.grade},
+                    {'label': 'Class', 'value': data.grade},
                     {'label': 'Section', 'value': data.section},
                     {'label': 'Roll Number', 'value': data.rollNumber},
                     {'label': 'Admission No.', 'value': data.admissionNo},

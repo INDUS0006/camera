@@ -15,15 +15,28 @@ import os
 from .models import Parent, Notification, Fee, Communication, ChatMessage
 from .serializers import (
     ParentSerializer, NotificationSerializer,
-    FeeSerializer, CommunicationSerializer, ChatMessageSerializer
+    FeeSerializer, CommunicationSerializer, ChatMessageSerializer,
+    StudentProjectViewSerializer
 )
 from main_login.permissions import IsStudentParent, IsTeacher
 from rest_framework import permissions
 from main_login.mixins import SchoolFilterMixin
 from management_admin.models import Student, Teacher, Department, CampusFeature, NewAdmission
 from management_admin.serializers import StudentSerializer
-from teacher.models import Exam, Timetable, Assignment, Grade, Attendance, StudyMaterial
+from teacher.models import Exam, Timetable, Assignment, Grade, Attendance, StudyMaterial, Project, Task, Homework
+from teacher.serializers import ProjectSerializer, TaskSerializer, ClassStudentSerializer as TeacherClassStudentSerializer, HomeworkSerializer
 
+
+def get_student_safe(user):
+    """
+    Helper to safely get a student instance for a user.
+    Handles MultipleObjectsReturned by returning the first match.
+    Returns None if no student found.
+    """
+    students = Student.objects.filter(user=user)
+    if students.exists():
+        return students.first()
+    return None
 
 class ParentViewSet(SchoolFilterMixin, viewsets.ReadOnlyModelViewSet):
     """ViewSet for Parent profile"""
@@ -163,12 +176,11 @@ class FeeViewSet(SchoolFilterMixin, viewsets.ReadOnlyModelViewSet):
             student_ids = parent.students.values_list('id', flat=True)
             return Fee.objects.filter(student_id__in=student_ids)
         except Parent.DoesNotExist:
-            try:
-                # Check if user is a student
-                student = Student.objects.get(user=user)
+            # Check if user is a student
+            student = get_student_safe(user)
+            if student:
                 return Fee.objects.filter(student=student)
-            except Student.DoesNotExist:
-                return Fee.objects.none()
+            return Fee.objects.none()
     
     @action(detail=False, methods=['get'])
     def summary(self, request):
@@ -373,8 +385,9 @@ class StudentDashboardViewSet(viewsets.ViewSet):
     def overview(self, request):
         """Get student dashboard overview"""
         user = request.user
-        try:
-            student = Student.objects.get(user=user)
+        student = get_student_safe(user)
+        if not student:
+            return Response({'error': 'Student profile not found'}, status=404)
             
             # Get recent data
             recent_attendances = Attendance.objects.filter(
@@ -403,19 +416,20 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                 'recent_grades_count': recent_grades.count(),
                 'unread_notifications': unread_notifications,
             })
-        except Student.DoesNotExist:
-            return Response(
-                {'error': 'Student profile not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
+
 
     @action(detail=False, methods=['get'])
     def attendance_history(self, request):
         """Get full attendance history and stats for the student"""
+        import time
+        from django.db.models import Count, Q
+        
+        start_time = time.time()
+        print(f"DEBUG_PERF: Attendance fetch started at {start_time}")
+        
         user = request.user
         student = None
         
-        # Determine student
         # Determine student
         if request.query_params.get('student_id'):
             # Parent viewing specific child
@@ -434,36 +448,45 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                      pass
         
         if not student:
-            try:
-                student = Student.objects.get(user=user)
+            # Handle potential duplicate student records for same user
+            students = Student.objects.filter(user=user)
+            if students.exists():
+                student = students.first()
                 print(f"DEBUG: Found student for user {user.username}: {student.student_name} (ID: {student.student_id})")
-            except Student.DoesNotExist:
+            else:
                  print(f"DEBUG: Student profile not found for user {user.username}")
                  return Response(
                     {'error': 'Student profile not found'},
                     status=status.HTTP_404_NOT_FOUND
                 )
+        
+        t_student = time.time()
+        print(f"DEBUG_PERF: Student resolved in {t_student - start_time:.4f}s")
 
         # Fetch all attendance
         attendances = Attendance.objects.filter(student=student).order_by('date')
-        print(f"DEBUG: Found {attendances.count()} attendance records for {student.student_name}")
         
-        total_days = attendances.count()
-        present_days = attendances.filter(status='present').count()
-        absent_days = attendances.filter(status='absent').count()
-        late_days = attendances.filter(status='late').count()
+        # Optimized Stats using Aggregation
+        stats = attendances.aggregate(
+            total=Count('id'),
+            present=Count('id', filter=Q(status__iexact='present')),
+            absent=Count('id', filter=Q(status__iexact='absent')),
+            late=Count('id', filter=Q(status__iexact='late'))
+        )
+        
+        total_days = stats['total'] or 0
+        present_days = stats['present'] or 0
+        absent_days = stats['absent'] or 0
+        late_days = stats['late'] or 0
         
         percentage = 0.0
         if total_days > 0:
             percentage = (present_days / total_days) * 100
             
-        # Group by month for chart? 
-        # For now, return list + stats
+        t_query = time.time()
+        print(f"DEBUG_PERF: Attendance query & stats ({total_days} records) in {t_query - t_student:.4f}s")
         
-        today = timezone.now().date()
-        month_start = today.replace(day=1)
-        
-        return Response({
+        response_data = {
             'stats': {
                 'total_days': total_days,
                 'present_days': present_days,
@@ -473,8 +496,13 @@ class StudentDashboardViewSet(viewsets.ViewSet):
             },
             'history': list(attendances.values('date', 'status')),
             'student_name': student.student_name,
-            'class_name': student.applying_class, # or fetch class object name
-        })
+            'class_name': student.applying_class,
+        }
+        
+        t_end = time.time()
+        print(f"DEBUG_PERF: Serialization finished in {t_end - t_query:.4f}s. Total: {t_end - start_time:.4f}s")
+        
+        return Response(response_data)
 
     @action(detail=False, methods=['get'])
     def day_details(self, request):
@@ -511,9 +539,8 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                  pass
         
         if not student:
-            try:
-                student = Student.objects.get(user=user)
-            except Student.DoesNotExist:
+            student = get_student_safe(user)
+            if not student:
                 # Fallback
                 if student_id_param:
                     if student_id_param.isdigit():
@@ -686,6 +713,26 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                          'type': asm.assignment_type or 'Homework'
                      })
 
+                # Fetch new Homework model objects
+                homeworks = Homework.objects.filter(
+                     class_obj__id__in=class_ids, 
+                     due_date=target_date
+                 ).select_related('class_obj', 'teacher', 'teacher__user')
+                 
+                print(f"DEBUG: Found {homeworks.count()} homeworks")
+
+                for hw in homeworks:
+                     response_data['homework'].append({
+                         'id': hw.id,
+                         'subject': hw.subject, 
+                         'title': hw.title,
+                         'description': hw.description,
+                         'status': 'completed' if hw.is_completed else 'pending',
+                         'type': 'Homework',
+                         'teacher': hw.teacher.user.get_full_name() or hw.teacher.user.username,
+                         'priority': hw.priority
+                     })
+
         except Exception as e:
             print(f"Error fetching exams/homework: {e}")
             import traceback
@@ -699,10 +746,9 @@ class StudentDashboardViewSet(viewsets.ViewSet):
         user = request.user
         student = None
         
-        try:
-            # Determine student to get school_id
-            student = Student.objects.get(user=user)
-        except Student.DoesNotExist:
+        # Determine student to get school_id
+        student = get_student_safe(user)
+        if not student:
             # Fallback for parent or if student not found directly
              try:
                 parent = Parent.objects.get(user=user)
@@ -747,15 +793,148 @@ class StudentDashboardViewSet(viewsets.ViewSet):
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=False, methods=['get'])
+    def homework(self, request):
+        """Get all homework for the student/parent"""
+        user = request.user
+        student = None
+        
+    @action(detail=False, methods=['get'])
+    def homework(self, request):
+        """Get homework for student's classes"""
+        import time
+        start_time = time.time()
+        print(f"DEBUG_PERF: Homework fetch started at {start_time}")
+        
+        user = request.user
+        
+        # 1. Resolve Student
+        student = None
+        student_id_param = request.query_params.get('student_id')
+        
+        try:
+             # Just like tasks/projects - try to find student linked to user
+             if student_id_param:
+                 parent = Parent.objects.filter(user=user).first()
+                 if parent:
+                     if student_id_param.isdigit():
+                         student = parent.students.filter(id=student_id_param).first()
+                     else:
+                         student = parent.students.filter(student_id=student_id_param).first()
+             
+             if not student:
+                 student = Student.objects.filter(user=user).first()
+                 
+             if not student:
+                  # Fallback for parent's first student if no ID provided
+                  parent = Parent.objects.filter(user=user).first()
+                  if parent and parent.students.exists():
+                      student = parent.students.first()
+                      
+             if not student:
+                  return Response({'error': 'Student profile not found'}, status=status.HTTP_404_NOT_FOUND)
+             
+             t_student = time.time()
+             print(f"DEBUG_PERF: Student resolved in {t_student - start_time:.4f}s")
+
+             # 2. Key Step: Get Class IDs (Logic copied from StudentTaskViewSet._get_student_tasks)
+             from teacher.models import ClassStudent, Class, Homework
+             from django.db.models import Q
+             
+             # Direct enrollment
+             class_ids = list(ClassStudent.objects.filter(student=student).values_list('class_obj_id', flat=True))
+             
+             # Fallback to string matching
+             if not class_ids and student.applying_class:
+                 class_name = student.applying_class.lower().replace('class', '').strip()
+                 # Try exact match on name first
+                 classes = Class.objects.filter(name__iexact=class_name)
+                 
+                 # If we have section info, filter by it too (User Request)
+                 if student.section:
+                      classes = classes.filter(section__iexact=student.section)
+                 
+                 # If no exact match on name, try fuzzy match (only if section wasn't strict or yield no results)
+                 if not classes.exists() and class_name:
+                         classes = Class.objects.filter(name__icontains=class_name)
+                         if student.section: # Re-apply section filter if possible
+                              classes = classes.filter(section__iexact=student.section)
+                 
+                 if classes.exists():
+                     class_ids = list(classes.values_list('id', flat=True))
+             
+             t_classes = time.time()
+             print(f"DEBUG_PERF: Classes resolved in {t_classes - t_student:.4f}s. IDs: {class_ids}")
+
+             # 3. Fetch Homework
+             # Filter by School (via student) AND Class (ID or String Match)
+             
+             query_filter = Q(class_obj__id__in=class_ids)
+             
+             # Add loose string matching if applying_class is present
+             if student.applying_class:
+                 query_filter |= Q(target_class__iexact=student.applying_class)
+                 # Also try stripped version
+                 class_str = student.applying_class.lower().replace('class', '').strip()
+                 if class_str:
+                     query_filter |= Q(target_class__icontains=class_str)
+
+             queryset = Homework.objects.filter(query_filter).select_related('class_obj', 'teacher', 'teacher__user').distinct().order_by('-due_date')
+             
+             if student.school_id:
+                  queryset = queryset.filter(school_id=student.school_id)
+
+             # Explicitly EXCLUDE mismatched sections if student has a section
+             if student.section:
+                  queryset = queryset.exclude(
+                      ~Q(target_section__isnull=True) & ~Q(target_section__exact='') & ~Q(target_section__iexact=student.section)
+                  )
+            
+             # Force evaluation for timing
+             count = queryset.count()
+             t_query = time.time()
+             print(f"DEBUG_PERF: Query constructed & count ({count}) in {t_query - t_classes:.4f}s")
+
+             # 4. Serialize
+             data = []
+             for hw in queryset:
+                # Name Fix: Manual construction
+                user_obj = hw.teacher.user
+                teacher_name = f"{user_obj.first_name or ''} {user_obj.last_name or ''}".strip()
+                if not teacher_name:
+                    teacher_name = user_obj.username
+                    
+                data.append({
+                    'id': hw.id,
+                    'title': hw.title,
+                    'subject': hw.subject,
+                    'dueDate': hw.due_date.strftime('%Y-%m-%d'),
+                    'assignedDate': hw.assigned_date.strftime('%Y-%m-%d'),
+                    'description': hw.description,
+                    'teacher': teacher_name,
+                    'priority': hw.priority.lower(),
+                    'status': 'completed' if hw.is_completed else 'pending',
+                    'className': f"{hw.class_obj.name} - {hw.class_obj.section}",
+                    'classId': hw.class_obj.id
+                })
+             
+             t_end = time.time()
+             print(f"DEBUG_PERF: Serialization finished in {t_end - t_query:.4f}s. Total: {t_end - start_time:.4f}s")
+             return Response(data)
+
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['get'])
     def all_events(self, request):
         """Get all management activities/events for the student's school"""
         user = request.user
         student = None
         
-        try:
-            # Determine student to get school_id
-            student = Student.objects.get(user=user)
-        except Student.DoesNotExist:
+        # Determine student to get school_id
+        student = get_student_safe(user)
+        if not student:
             # Fallback for parent or if student not found directly
              try:
                 parent = Parent.objects.get(user=user)
@@ -808,9 +987,8 @@ class StudentDashboardViewSet(viewsets.ViewSet):
         user = request.user
         student = None
         
-        try:
-            student = Student.objects.get(user=user)
-        except Student.DoesNotExist:
+        student = get_student_safe(user)
+        if not student:
              try:
                 parent = Parent.objects.get(user=user)
                 if parent.students.exists():
@@ -856,9 +1034,8 @@ class StudentDashboardViewSet(viewsets.ViewSet):
         """Get ALL exams for counting purposes"""
         user = request.user
         student = None
-        try:
-            student = Student.objects.get(user=user)
-        except Student.DoesNotExist:
+        student = get_student_safe(user)
+        if not student:
              try:
                 parent = Parent.objects.get(user=user) 
                 if parent.students.exists(): student = parent.students.first()
@@ -1092,9 +1269,8 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                  pass
         
         if not student:
-            try:
-                student = Student.objects.get(user=user)
-            except Student.DoesNotExist:
+            student = get_student_safe(user)
+            if not student:
                  # Fallback direct lookup
                  if student_id_param:
                     if student_id_param.isdigit():
@@ -1219,6 +1395,157 @@ class StudentDashboardViewSet(viewsets.ViewSet):
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         return Response(response_data)
+
+class StudentProjectViewSet(viewsets.ReadOnlyModelViewSet):
+    """ViewSet for Student to view Projects assigned to their class"""
+    queryset = Project.objects.all()
+    serializer_class = StudentProjectViewSerializer
+    permission_classes = [IsAuthenticated, IsStudentParent]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['subject']
+    search_fields = ['title', 'description', 'subject']
+    ordering_fields = ['due_date', 'created_at']
+    ordering = ['-due_date']
+
+    def get_queryset(self):
+        """Filter projects by student's class or teacher"""
+        user = self.request.user
+        try:
+            # Case 1: User is a Student
+            student = Student.objects.filter(user=user).first()
+            if student:
+                return self._get_student_projects(student)
+
+            # Case 2: User is a Parent
+            parent = Parent.objects.filter(user=user).first()
+            if parent:
+                # Aggregate projects for all students linked to this parent
+                all_projects = Project.objects.none()
+                for student in parent.students.all():
+                    student_projects = self._get_student_projects(student)
+                    all_projects = all_projects | student_projects
+                return all_projects.distinct()
+
+            return Project.objects.none()
+
+        except Exception as e:
+            import logging
+            print(f"DEBUG_PROJECTS ERROR: {e}")
+            logger = logging.getLogger(__name__)
+            logger.error(f"Error fetching student projects: {e}")
+            return Project.objects.none()
+
+    def _get_student_projects(self, student):
+        """Helper to get projects for a single student"""
+        # Find the classes the student is enrolled in
+        from teacher.models import ClassStudent, Class
+        
+        # Get class IDs where this student is enrolled
+        class_ids = list(ClassStudent.objects.filter(student=student).values_list('class_obj_id', flat=True))
+        
+        # Fallback: if no direct enrollment, try to match by class name string
+        if not class_ids and student.applying_class:
+            class_name = student.applying_class.lower().replace('class', '').strip()
+            # Try exact match on name first
+            classes = Class.objects.filter(name__iexact=class_name)
+            # If no exact match, try fuzzy match
+            if not classes.exists() and class_name:
+                    classes = Class.objects.filter(name__icontains=class_name)
+            
+            if classes.exists():
+                class_ids = list(classes.values_list('id', flat=True))
+
+        from django.db.models import Q
+        
+        # Core Logic:
+        # 1. Matches School ID (Either directly on Project OR via Teacher)
+        # 2. MATCHES (Class is My Class OR Class is General/Null)
+        
+        # Ensure we have a school ID to filter by
+        if not student.school:
+             return Project.objects.none()
+             
+        school_id = student.school.school_id
+
+        queryset = Project.objects.filter(
+            (Q(school_id=school_id) | Q(teacher__school_id=school_id)) & 
+            (Q(class_obj_id__in=class_ids) | Q(class_obj__isnull=True))
+        ).distinct()
+        
+        return queryset
+
+
+class StudentTaskViewSet(viewsets.ReadOnlyModelViewSet):
+    """ViewSet for Student to view Tasks assigned to their class"""
+    queryset = Task.objects.all()
+    serializer_class = TaskSerializer
+    permission_classes = [IsAuthenticated, IsStudentParent]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['subject', 'category', 'priority']
+    search_fields = ['title', 'description', 'subject']
+    ordering_fields = ['due_date', 'created_at']
+    ordering = ['-due_date']
+
+    def get_queryset(self):
+        """Filter tasks by student's class or teacher"""
+        user = self.request.user
+        try:
+            # Case 1: User is a Student
+            student = Student.objects.filter(user=user).first()
+            if student:
+                return self._get_student_tasks(student)
+
+            # Case 2: User is a Parent
+            parent = Parent.objects.filter(user=user).first()
+            if parent:
+                # Aggregate tasks for all students linked to this parent
+                all_tasks = Task.objects.none()
+                for student in parent.students.all():
+                    student_tasks = self._get_student_tasks(student)
+                    all_tasks = all_tasks | student_tasks
+                return all_tasks.distinct()
+
+            return Task.objects.none()
+                
+        except Exception as e:
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"Error fetching student tasks: {e}")
+            return Task.objects.none()
+
+    def _get_student_tasks(self, student):
+        """Helper to get tasks for a single student"""
+        # Find the classes the student is enrolled in
+        from teacher.models import ClassStudent, Class
+        
+        # Get class IDs where this student is enrolled
+        class_ids = list(ClassStudent.objects.filter(student=student).values_list('class_obj_id', flat=True))
+        
+        # Fallback: if no direct enrollment, try to match by class name string
+        if not class_ids and student.applying_class:
+            class_name = student.applying_class.lower().replace('class', '').strip()
+            # Try exact match on name first
+            classes = Class.objects.filter(name__iexact=class_name)
+            # If no exact match, try fuzzy match
+            if not classes.exists() and class_name:
+                    classes = Class.objects.filter(name__icontains=class_name)
+            
+            if classes.exists():
+                class_ids = list(classes.values_list('id', flat=True))
+
+        from django.db.models import Q
+        
+        if not student.school:
+             return Task.objects.none()
+             
+        school_id = student.school.school_id
+        
+        # Filter by School (Direct or Teacher) AND (Class match or General)
+        queryset = Task.objects.filter(
+            (Q(school_id=school_id) | Q(teacher__school_id=school_id)) & 
+            (Q(class_obj_id__in=class_ids) | Q(class_obj__isnull=True))
+        ).distinct()
+        return queryset
 
 
 @api_view(['GET'])

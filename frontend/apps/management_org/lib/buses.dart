@@ -71,6 +71,9 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
   String? _errorMessage;
   final ApiService _apiService = ApiService();
 
+  // Check if user has edit permissions (Financial users are read-only)
+  bool get _canEdit => _apiService.userRole != 'financial';
+
   @override
   void initState() {
     super.initState();
@@ -257,22 +260,24 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                           ),
                           Row(
                             children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit, color: Colors.white),
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  _editBus(bus);
-                                },
-                                tooltip: 'Edit Bus',
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.people, color: Colors.white),
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  _manageStudents(bus);
-                                },
-                                tooltip: 'Manage Students',
-                              ),
+                              if (_canEdit) ...[
+                                IconButton(
+                                  icon: const Icon(Icons.edit, color: Colors.white),
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    _editBus(bus);
+                                  },
+                                  tooltip: 'Edit Bus',
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.people, color: Colors.white),
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    _manageStudents(bus);
+                                  },
+                                  tooltip: 'Manage Students',
+                                ),
+                              ],
                               IconButton(
                                 icon: const Icon(Icons.close, color: Colors.white),
                                 onPressed: () => Navigator.of(context).pop(),
@@ -925,45 +930,46 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                   width: isMobile ? 0 : 20,
                   height: isMobile ? 15 : 0,
                 ),
-                InkWell(
-                  onTap: _addBus,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    width: isMobile ? double.infinity : null,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                      horizontal: 24,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF51CF66), Color(0xFF40C057)],
+                if (_canEdit)
+                  InkWell(
+                    onTap: _addBus,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: isMobile ? double.infinity : null,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 24,
                       ),
-                      borderRadius: BorderRadius.circular(10),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF51CF66).withValues(alpha: 0.25),
-                          blurRadius: 15,
-                          offset: const Offset(0, 8),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF51CF66), Color(0xFF40C057)],
                         ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
-                        Icon(Icons.add, color: Colors.white),
-                        SizedBox(width: 8),
-                        Text(
-                          'Add New Bus',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 16,
+                        borderRadius: BorderRadius.circular(10),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF51CF66).withValues(alpha: 0.25),
+                            blurRadius: 15,
+                            offset: const Offset(0, 8),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          Icon(Icons.add, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text(
+                            'Add New Bus',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1299,23 +1305,25 @@ class _BusCardWithHoverState extends State<_BusCardWithHover> {
                       onTap: widget.onView,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _GradientButton(
-                      label: 'Edit',
-                      colors: const [Color(0xFFFFD93D), Color(0xFFFCC419)],
-                      textColor: const Color(0xFF333333),
-                      onTap: widget.onEdit,
+                  if (ApiService().userRole != 'financial') ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _GradientButton(
+                        label: 'Edit',
+                        colors: const [Color(0xFFFFD93D), Color(0xFFFCC419)],
+                        textColor: const Color(0xFF333333),
+                        onTap: widget.onEdit,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _GradientButton(
-                      label: 'Delete',
-                      colors: const [Color(0xFFFF6B6B), Color(0xFFEE5A52)],
-                      onTap: widget.onDelete,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _GradientButton(
+                        label: 'Delete',
+                        colors: const [Color(0xFFFF6B6B), Color(0xFFEE5A52)],
+                        onTap: widget.onDelete,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ],
@@ -1447,8 +1455,10 @@ class _StatCard extends StatelessWidget {
       elevation: 5,
       shadowColor: Colors.black.withValues(alpha: 0.1),
       child: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
+        padding: const EdgeInsets.all(12.0),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(icon, style: TextStyle(fontSize: 40, color: color)),
@@ -1474,6 +1484,7 @@ class _StatCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

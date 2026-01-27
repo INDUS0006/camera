@@ -14,6 +14,7 @@ class Endpoints {
   static const String requestOtp = '/auth/request-otp/';
   static const String resetPasswordOtp = '/auth/reset-password-otp/';
   static const String changePassword = '/auth/change-password/';
+  static const String financialUsers = '/management-admin/financial-users/';
 
   // Admin endpoints
   static const String adminSchools = '/super-admin/schools/';
@@ -48,6 +49,7 @@ class Endpoints {
   static const String teacherStudents = '/teacher/students/';
   static const String teacherTimetable = '/teacher/timetable/';
   static const String teacherExams = '/teacher/exams/';
+  static const String teacherHomework = '/teacher/homework/';
   static const String teacherGrades = '/teacher/grades/';
   static const String teacherAttendance = '/teacher/attendance/';
   static const String teacherAssignment = '/teacher/assignments/';
@@ -65,7 +67,7 @@ class Endpoints {
   static const String parentResults = '/parent/results';
   static const String parentTests = '/parent/tests';
   static const String parentProjects = '/parent/projects';
-  static const String parentHomework = '/parent/homework';
+  static const String parentHomework = '/student-parent/dashboard/homework/';
   static const String parentDailyTask = '/parent/daily-tasks';
   static const String parentCalendar = '/parent/calendar';
   static const String parentGallery = '/parent/gallery';

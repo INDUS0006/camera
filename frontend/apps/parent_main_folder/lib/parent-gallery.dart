@@ -112,7 +112,6 @@ class _SchoolGalleryPageState extends State<SchoolGalleryPage> {
         }
       }
 
-
       
       setState(() {
         photos = fetchedItems;

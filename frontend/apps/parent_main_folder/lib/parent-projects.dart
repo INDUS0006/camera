@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'services/api_service.dart' as api;
 
 // --- NEW FUNCTION TO CREATE CUSTOM MATERIAL COLOR ---
 // This resolves the common conflict/error when defining a custom primary color.
@@ -45,7 +48,7 @@ class Project {
   final String title;
   final String subject;
   final String status; // ongoing, completed, pending
-  final int progress;
+  final double progress;
   final DateTime dueDate;
   final DateTime? submittedDate;
   final String? grade;
@@ -99,139 +102,87 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
   String statusFilter = "all";
   String subjectFilter = "all";
   String searchTerm = "";
+  bool _isLoading = true;
+
+
 
   @override
   void initState() {
     super.initState();
-    allProjects = [
-      Project(
-        id: 1,
-        title: 'Renewable Energy Model',
-        subject: 'Science',
-        status: 'completed',
-        progress: 100,
-        dueDate: DateTime(2024, 11, 15),
-        submittedDate: DateTime(2024, 11, 14),
-        grade: 'A+',
-        description: 'Solar panel efficiency study and model construction',
-        teacher: 'Dr. Johnson',
-        teamMembers: ['John Smith', 'Emma Wilson'],
-        files: ['research_paper.pdf', 'model_photos.zip'],
-      ),
-      Project(
-        id: 2,
-        title: 'Mathematical Modeling',
-        subject: 'Mathematics',
-        status: 'ongoing',
-        progress: 65,
-        dueDate: DateTime(2024, 12, 20),
-        submittedDate: null,
-        grade: null,
-        description: 'Population growth modeling using differential equations',
-        teacher: 'Ms. Davis',
-        teamMembers: ['John Smith'],
-        files: ['draft_calculations.xlsx'],
-      ),
-      Project(
-        id: 3,
-        title: 'Historical Analysis Essay',
-        subject: 'Social Studies',
-        status: 'completed',
-        progress: 100,
-        dueDate: DateTime(2024, 10, 30),
-        submittedDate: DateTime(2024, 10, 28),
-        grade: 'A',
-        description: 'Analysis of the Industrial Revolution impact',
-        teacher: 'Mr. Thompson',
-        teamMembers: ['John Smith'],
-        files: ['essay_final.docx', 'sources.pdf'],
-      ),
-      Project(
-        id: 4,
-        title: 'Creative Writing Portfolio',
-        subject: 'English',
-        status: 'ongoing',
-        progress: 40,
-        dueDate: DateTime(2024, 12, 10),
-        submittedDate: null,
-        grade: null,
-        description: 'Collection of short stories and poems',
-        teacher: 'Mrs. Anderson',
-        teamMembers: ['John Smith'],
-        files: ['story_draft1.docx'],
-      ),
-      Project(
-        id: 5,
-        title: 'Chemistry Lab Report',
-        subject: 'Science',
-        status: 'completed',
-        progress: 100,
-        dueDate: DateTime(2024, 11, 5),
-        submittedDate: DateTime(2024, 11, 4),
-        grade: 'A-',
-        description: 'Acid-base titration experiment analysis',
-        teacher: 'Dr. Johnson',
-        teamMembers: ['John Smith', 'Alex Brown'],
-        files: ['lab_report.pdf', 'data_sheet.xlsx'],
-      ),
-      Project(
-        id: 6,
-        title: 'Geometry Construction',
-        subject: 'Mathematics',
-        status: 'ongoing',
-        progress: 80,
-        dueDate: DateTime(2024, 12, 15),
-        submittedDate: null,
-        grade: null,
-        description: '3D geometric shapes construction and analysis',
-        teacher: 'Ms. Davis',
-        teamMembers: ['John Smith'],
-        files: ['construction_plan.pdf'],
-      ),
-      Project(
-        id: 7,
-        title: 'Literature Review',
-        subject: 'English',
-        status: 'completed',
-        progress: 100,
-        dueDate: DateTime(2024, 10, 20),
-        submittedDate: DateTime(2024, 10, 19),
-        grade: 'B+',
-        description: 'Analysis of Shakespearean themes in modern context',
-        teacher: 'Mrs. Anderson',
-        teamMembers: ['John Smith'],
-        files: ['literature_review.docx'],
-      ),
-      Project(
-        id: 8,
-        title: 'Civic Engagement Project',
-        subject: 'Social Studies',
-        status: 'pending',
-        progress: 0,
-        dueDate: DateTime(2025, 01, 15),
-        submittedDate: null,
-        grade: null,
-        description: 'Community service project and reflection',
-        teacher: 'Mr. Thompson',
-        teamMembers: ['John Smith'],
-        files: [],
-      ),
-    ];
-    allUpcoming = [
-      UpcomingProject(
-        title: 'Civic Engagement Project',
-        subject: 'Social Studies',
-        dueDate: DateTime(2025, 01, 15),
-        teacher: 'Mr. Thompson',
-      ),
-      UpcomingProject(
-        title: 'Quantum Computing Intro',
-        subject: 'Science',
-        dueDate: DateTime(2025, 01, 20),
-        teacher: 'Dr. Johnson',
-      ),
-    ];
+    _fetchProjects();
   }
+
+  Future<void> _fetchProjects() async {
+    try {
+      final response = await api.ApiService.authenticatedRequest('student-parent/projects/', method: 'GET');
+      if (response.statusCode == 200) {
+        final dynamic rawData = json.decode(response.body);
+        final List<dynamic> data;
+        if (rawData is List) {
+          data = rawData;
+        } else if (rawData is Map && rawData.containsKey('results')) {
+          data = rawData['results'];
+        } else {
+          data = [];
+        }
+        
+        setState(() {
+          allProjects = data.map((json) {
+            // Backend returns flat structure now via serializer, but let's handle potential nested dicts if serializer acts up
+            // Serializer structure: {id, title, subject, description, due_date, class_obj, teacher, file, ...}
+            
+            // Use teacher_name directly as provided by StudentProjectViewSerializer
+            String teacherName = json['teacher_name'] ?? 'Unknown Teacher';
+            
+            // Fallback for legacy data or if serializer changes
+            if (json['teacher'] != null && json['teacher'] is Map) {
+                final teacherData = json['teacher'];
+                teacherName = "${teacherData['first_name'] ?? ''} ${teacherData['last_name'] ?? ''}".trim();
+                if (teacherName.isEmpty) teacherName = teacherData['employee_no'] ?? 'Teacher';
+            }
+
+            return Project(
+              id: json['id'],
+              title: json['title'] ?? 'Untitled',
+              subject: json['subject'] ?? 'General',
+              status: json['status'] ?? 'pending',
+              progress: (json['status'] == 'completed' || json['status'] == 'submitted') ? 1.0 : (json['progress'] ?? 0.0) / 100.0,
+              dueDate: DateTime.tryParse(json['due_date'] ?? '') ?? DateTime.now(),
+              submittedDate: json['submission_date'] != null ? DateTime.tryParse(json['submission_date']) : null,
+              grade: json['grade'],
+              description: json['description'] ?? '',
+              teacher: teacherName,
+              teamMembers: [],
+              files: json['file'] != null ? [json['file'].toString()] : [],
+            );
+          }).toList();
+          
+          // Populate upcoming projects (Due in future and not completed)
+          final now = DateTime.now();
+          allUpcoming = allProjects
+              .where((p) => p.dueDate.isAfter(now) && p.status != 'completed')
+              .take(3) // Top 3
+              .map((p) => UpcomingProject(
+                    title: p.title,
+                    subject: p.subject,
+                    dueDate: p.dueDate,
+                    teacher: p.teacher,
+                  ))
+              .toList();
+
+          _isLoading = false;
+        });
+      } else {
+        setState(() => _isLoading = false);
+        debugPrint('Failed to load projects: ${response.statusCode}');
+      }
+    } catch (e) {
+      setState(() => _isLoading = false);
+      debugPrint('Error: $e');
+    }
+  }
+
+
 
   // Filtering logic (Unchanged)
   List<Project> get filteredProjects {
@@ -268,20 +219,14 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
 
     return Scaffold(
       backgroundColor: const Color(0xfff8f9fa),
-
-      // 1. AppBar styled to match the image
       appBar: AppBar(
         backgroundColor: appBarColor,
         elevation: 0,
         toolbarHeight: 60,
-
-        // Back Button
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
-
-        // Title
         title: const Text(
           "Projects Dashboard",
           style: TextStyle(
@@ -291,48 +236,50 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
           ),
         ),
         centerTitle: false,
-
-        // Actions: Refresh and Profile
-        actions: const [],
       ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _fetchProjects,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 2. Horizontal Stats (Styled to match the image cards)
+                    _buildHorizontalStats(),
+                    const SizedBox(height: 20),
 
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 2. Horizontal Stats (Styled to match the image cards)
-            _buildHorizontalStats(),
-            const SizedBox(height: 20),
+                    // 3. Filters and Search
+                    _buildFiltersAndSearch(),
+                    const SizedBox(height: 15),
 
-            // 3. Filters and Search
-            _buildFiltersAndSearch(),
-            const SizedBox(height: 15),
+                    // 4. Upcoming Projects
+                    _buildUpcomingProjectsSection(),
+                    const SizedBox(height: 20),
 
-            // 4. Upcoming Projects
-            _buildUpcomingProjectsSection(),
-            const SizedBox(height: 20),
+                    // 5. Project List Header
+                    Text(
+                      "📝 All Projects (${filteredProjects.length})",
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xff333333),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
 
-            // 5. Project List Header
-            Text(
-              "📝 All Projects (${filteredProjects.length})",
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: Color(0xff333333),
+                    // 6. Project List
+                    _buildProjectList(),
+                    const SizedBox(height: 20),
+
+                    // 7. Statistics
+                    _buildStatisticsSection(),
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: 10),
-
-            // 6. Project List
-            _buildProjectList(),
-            const SizedBox(height: 20),
-
-            // 7. Statistics
-            _buildStatisticsSection(),
-          ],
-        ),
-      ),
     );
   }
 
@@ -381,48 +328,57 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
   Widget _statCard(IconData icon, int number, String label, Color accentColor) {
     return Container(
       width: 115,
-      height: 110,
-      padding: const EdgeInsets.all(12),
+      height: 110, // Matching the requested rectangle look
       margin: const EdgeInsets.only(right: 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(15),
         boxShadow: [
           BoxShadow(
-            color: accentColor.withValues(alpha: 0.15),
+            color: Colors.black.withOpacity(0.06),
             blurRadius: 10,
-            offset: const Offset(0, 5),
+            offset: const Offset(0, 4),
           ),
         ],
-        // Top border style to match image prominence
-        border: Border(top: BorderSide(color: accentColor, width: 4)),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Icon(
-            icon,
-            color: accentColor,
-            size: 28,
-          ), // Large icon with accent color
-          Text(
-            number.toString(),
-            style: const TextStyle(
-              fontSize: 24, // Large bold number
-              fontWeight: FontWeight.w900,
-              color: Color(0xff333333),
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: accentColor,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
+              ),
             ),
           ),
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.grey[600],
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: accentColor, size: 28),
+                const SizedBox(height: 6),
+                Text(
+                  number.toString(),
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xff333333),
+                  ),
+                ),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ],
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -587,7 +543,7 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
               "${project.dueDate.year}-${project.dueDate.month}-${project.dueDate.day}",
             ),
             _detailItem('Teacher', project.teacher),
-            if (project.grade != null) _detailItem('Grade', project.grade!),
+            if (project.grade != null) _detailItem('Class', project.grade!),
             const SizedBox(height: 15),
 
             // 3. Progress Bar
@@ -599,7 +555,7 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
                 ),
                 Text(
-                  '${project.progress}%',
+                  '${(project.progress * 100).toInt()}%',
                   style: const TextStyle(fontSize: 14),
                 ),
               ],
@@ -608,7 +564,7 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
-                value: project.progress / 100.0,
+                value: project.progress,
                 backgroundColor: const Color(0xffe9ecef),
                 valueColor: const AlwaysStoppedAnimation(Color(0xff764ba2)),
                 minHeight: 8,
