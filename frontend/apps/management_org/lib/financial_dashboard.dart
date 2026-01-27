@@ -44,7 +44,7 @@ class _FinancialDashboardPageState extends State<FinancialDashboardPage> {
     print('Building view: $_currentView');
     switch (_currentView) {
       case 'fees':
-        return const FeesManagementPage(showSidebar: false);
+        return const FeesManagementPage();
       case 'financial-profiles':
         return FinancialProfilesPage(
           onBackToFees: () {
@@ -53,7 +53,7 @@ class _FinancialDashboardPageState extends State<FinancialDashboardPage> {
           },
         );
       default:
-        return const FeesManagementPage(showSidebar: false);
+        return const FeesManagementPage();
     }
   }
 
