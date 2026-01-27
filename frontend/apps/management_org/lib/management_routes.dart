@@ -10,6 +10,7 @@ class ManagementRoutes {
   static const String notifications = '/notifications';
   static const String gallery = '/gallery';
   static const String fees = '/fees';
+  static const String financialDashboard = '/financial-dashboard';
   static const String financialProfiles = '/financial-profiles';
   static const String examinations = '/examinations';
   static const String admissions = '/admissions';

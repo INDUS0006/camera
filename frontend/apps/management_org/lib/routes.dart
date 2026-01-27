@@ -30,6 +30,8 @@ import 'add_event.dart';
 import 'add_event.dart';
 import 'edit_event.dart';
 import 'financial_profiles.dart';
+import 'financial_dashboard.dart';
+
 
 
 class ManagementRoutePages {
@@ -45,6 +47,7 @@ class ManagementRoutePages {
     ManagementRoutes.activities: (_) => const ActivitiesManagementPage(),
     ManagementRoutes.examinations: (_) => const ExaminationManagementPage(),
     ManagementRoutes.fees: (_) => const FeesManagementPage(),
+    ManagementRoutes.financialDashboard: (_) => const FinancialDashboardPage(),
     ManagementRoutes.financialProfiles: (_) => const FinancialProfilesPage(),
     ManagementRoutes.admissions: (_) => const AdmissionsManagementPage(),
     ManagementRoutes.departments: (_) => const DepartmentsManagementPage(),

@@ -78,7 +78,12 @@ class FeeRecord {
 }
 
 class FeesManagementPage extends StatefulWidget {
-  const FeesManagementPage({super.key});
+  final bool showSidebar;
+  
+  const FeesManagementPage({
+    super.key,
+    this.showSidebar = true,
+  });
 
   @override
   State<FeesManagementPage> createState() => _FeesManagementPageState();
@@ -1470,17 +1475,20 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final showSidebar = constraints.maxWidth >= 1100;
+        // Only show sidebar if enabled via prop AND screen is wide enough
+        final showSidebar = widget.showSidebar && constraints.maxWidth >= 1100;
         return Scaffold(
           key: _scaffoldKey,
           drawer: showSidebar
               ? null
-              : Drawer(
-                  child: SizedBox(
-                    width: 280,
-                    child: ManagementSidebar(gradient: gradient, activeRoute: '/fees'),
-                  ),
-                ),
+              : (widget.showSidebar 
+                  ? Drawer( // Only show drawer if sidebar is generally enabled
+                      child: SizedBox(
+                        width: 280,
+                        child: ManagementSidebar(gradient: gradient, activeRoute: '/fees'),
+                      ),
+                    )
+                  : null), // No drawer if sidebar explicitly disabled
           body: Row(
             children: [
               if (showSidebar) ManagementSidebar(gradient: gradient, activeRoute: '/fees'),
@@ -1494,7 +1502,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _Header(
-                            showMenuButton: !showSidebar,
+                            showMenuButton: widget.showSidebar && !showSidebar,
                             onMenuTap: () =>
                                 _scaffoldKey.currentState?.openDrawer(),
                             onBackToDashboard: () {

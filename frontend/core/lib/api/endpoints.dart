@@ -35,10 +35,10 @@ class Endpoints {
   static const String activities = '/management-admin/activities/';
   static const String awards = '/management-admin/awards/';
   static const String campusFeatures = '/management-admin/campus-features/';
-  static const String gallery = '/management-admin/galleries/';
-  static const String notifications = '/management/notifications';
-  static const String calendar = '/management/calendar';
-  static const String campusLife = '/management/campus-life';
+  static const String gallery = '/management-admin/galleries/'; // TODO: Fix backend
+  static const String notifications = '/management-admin/notifications/'; // Updated base path
+  static const String calendar = '/management-admin/calendar/';
+  static const String campusLife = '/management-admin/campus-features/'; // Corrected to campus-features
 
   // Teacher endpoints
   static const String teacherClasses = '/teacher/classes';
