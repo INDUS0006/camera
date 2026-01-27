@@ -23,7 +23,9 @@ class ParentPortalApp extends StatelessWidget {
 }
 
 class TestManagementPage extends StatelessWidget {
-  const TestManagementPage({super.key});
+  final String? studentId;
+
+  const TestManagementPage({super.key, this.studentId});
 
   // --- Mock Data (Unchanged) ---
   static final mockTests = [
