@@ -10,26 +10,26 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        # migrations.RemoveField(
-        #     model_name='busstopstudent',
-        #     name='student_grade',
-        # ),
-        # migrations.RemoveField(
-        #     model_name='fee',
-        #     name='grade',
-        # ),
-        # migrations.RemoveField(
-        #     model_name='newadmission',
-        #     name='grade',
-        # ),
-        # migrations.RemoveField(
-        #     model_name='student',
-        #     name='grade',
-        # ),
-        # migrations.RemoveField(
-        #     model_name='teacher',
-        #     name='class_teacher_grade',
-        # ),
+        migrations.RemoveField(
+            model_name='busstopstudent',
+            name='student_grade',
+        ),
+        migrations.RemoveField(
+            model_name='fee',
+            name='grade',
+        ),
+        migrations.RemoveField(
+            model_name='newadmission',
+            name='grade',
+        ),
+        migrations.RemoveField(
+            model_name='student',
+            name='grade',
+        ),
+        migrations.RemoveField(
+            model_name='teacher',
+            name='class_teacher_grade',
+        ),
         migrations.AddField(
             model_name='busstopstudent',
             name='student_section',

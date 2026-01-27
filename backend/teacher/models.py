@@ -249,8 +249,7 @@ class Timetable(models.Model):
         db_table = 'timetables'
         verbose_name = 'Timetable'
         verbose_name_plural = 'Timetables'
-        # Note: Removed unique_together constraint to allow break/lunch entries (which have NULL class_obj)
-        # Uniqueness is now enforced at the application level
+        unique_together = ['class_obj', 'day_of_week', 'start_time']
 
 
 class StudyMaterial(models.Model):

@@ -417,7 +417,6 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                 'unread_notifications': unread_notifications,
             })
 
-
     @action(detail=False, methods=['get'])
     def attendance_history(self, request):
         """Get full attendance history and stats for the student"""

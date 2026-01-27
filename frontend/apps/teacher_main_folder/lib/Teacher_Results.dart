@@ -184,7 +184,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     try {
       // Fetch students from API
       // We need to parse the class ID as int if the API expects int
-      final classIdInt = int.tryParse(_selectedClassId ?? '0') ?? 0;
+      final classIdInt = int.tryParse(_selectedClassId ?? '') ?? 0;
       final studentsData = await api.ApiService.fetchClassStudents(classIdInt);
       
       List<StudentResult> fetchedStudents = [];
@@ -214,16 +214,18 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     }
   }
 
-  void _updateStudentResult(String studentId, String marksText) {
-    double? marks = double.tryParse(marksText);
+  void _updateStudentResult(String studentId, String value) {
+    if (_currentExamDetails == null) return;
+    
+    final marks = double.tryParse(value);
 
     if (marks == null || marks < 0 || marks > _currentExamDetails!.totalMarks) {
       setState(() {
-        _currentStudents.firstWhere((s) => s.id == studentId)
-          ..marks = -1
-          ..percentage = '-'
-          ..grade = '-'
-          ..status = '-';
+        final student = _currentStudents.firstWhere((s) => s.id == studentId);
+        student.marks = -1;
+        student.percentage = '-';
+        student.grade = '-';
+        student.status = '-';
       });
       return;
     }
@@ -251,11 +253,11 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     final status = marks >= passingMarks ? 'Pass' : 'Fail';
 
     setState(() {
-      _currentStudents.firstWhere((s) => s.id == studentId)
-        ..marks = marks
-        ..percentage = '${percentage.toStringAsFixed(1)}%'
-        ..grade = grade
-        ..status = status;
+      final student = _currentStudents.firstWhere((s) => s.id == studentId);
+      student.marks = marks;
+      student.percentage = '${percentage.toStringAsFixed(1)}%';
+      student.grade = grade;
+      student.status = status;
     });
   }
 

@@ -652,6 +652,26 @@ class FinancialUserViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     pagination_class = None
     
+    
+    def get_serializer_class(self):
+        """Use UserRegistrationSerializer for create action"""
+        if self.action == 'create':
+            from main_login.serializers import UserRegistrationSerializer
+            return UserRegistrationSerializer
+        return UserSerializer
+
+    def perform_create(self, serializer):
+        """Set school_id when creating financial user"""
+        school_id = self.get_school_id()
+        # Create the user first
+        user = serializer.save()
+        # Manually set school_id since it's editable=False in the model
+        # We need to update it directly using update() to bypass the editable check
+        if school_id:
+            User.objects.filter(pk=user.pk).update(school_id=school_id)
+            # Refresh the instance to get the updated school_id
+            user.refresh_from_db()
+    
     def get_queryset(self):
         """Override to ensure fresh data and filter by school"""
         queryset = User.objects.filter(role__name='financial', is_active=True)

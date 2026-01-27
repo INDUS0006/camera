@@ -63,8 +63,8 @@ extension AttendanceStatusExtension on AttendanceStatus {
   Color get backgroundColor {
     switch (this) {
       case AttendanceStatus.present: return Colors.green.shade100;
-      case AttendanceStatus.absent: return Colors.grey.shade200;
-      case AttendanceStatus.late: return Colors.grey.shade200;
+      case AttendanceStatus.absent: return Colors.red.shade100; // Fixed: consistent with others
+      case AttendanceStatus.late: return Colors.orange.shade100; // Fixed
     }
   }
 }

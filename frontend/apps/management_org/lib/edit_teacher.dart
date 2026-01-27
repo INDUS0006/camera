@@ -43,6 +43,7 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
   final _nationalityController = TextEditingController();
   final _subjectSpecializationController = TextEditingController();
   final _emergencyContactController = TextEditingController();
+  final _departmentController = TextEditingController();
   String? _gender;
   String? _bloodGroup;
   bool _isClassTeacher = false;

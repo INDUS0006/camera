@@ -216,8 +216,8 @@ class Teacher(models.Model):
     address = models.TextField(null=True, blank=True, help_text='Address')
     
     # Class teacher assignment fields
-    class_teacher_class = models.CharField(max_length=50, null=True, blank=True, help_text='Class name for class teacher assignment (e.g., Nursery, 10, 12)')
-    class_teacher_section = models.CharField(max_length=10, null=True, blank=True, help_text='Section name for class teacher assignment (e.g., A, B, Lotus)')
+    class_teacher_class = models.CharField(max_length=50, null=True, blank=True, help_text='Class name for class teacher assignment (e.g., Grade 9, 10)')
+    class_teacher_section = models.CharField(max_length=10, null=True, blank=True, help_text='Section for class teacher assignment (e.g., A, B, C, D)')
     subject_specialization = models.TextField(null=True, blank=True, help_text='Subject specialization details')
     emergency_contact = models.CharField(max_length=20, null=True, blank=True, help_text='Emergency contact number')
     emergency_contact_relation = models.CharField(max_length=50, null=True, blank=True, help_text='Relation with emergency contact')
