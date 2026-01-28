@@ -1101,6 +1101,54 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
           ),
           borderRadius: BorderRadius.circular(8),
           boxShadow: [
+            BoxShadow(
+               color: Colors.black.withValues(alpha: 0.2),
+               blurRadius: 4,
+               offset: const Offset(0, 2),
+             ),
+           ],
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.arrow_back, color: Colors.white, size: 18),
+            SizedBox(width: 8),
+            Text(
+              'Back',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StudentCardWithHover extends StatefulWidget {
+  final Student student;
+  final VoidCallback onView;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  const _StudentCardWithHover({
+    super.key,
+    required this.student,
+    required this.onView,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  @override
+  State<_StudentCardWithHover> createState() => _StudentCardWithHoverState();
+}
+
+class _StudentCardWithHoverState extends State<_StudentCardWithHover> {
+  bool _isHovered = false;
+
+  @override
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1143,6 +1191,7 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
                                     gradient: LinearGradient(
                                       colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
                                     ),
+                                  ),
                                   child: Center(
                                     child: Text(
                                       widget.student.initials,

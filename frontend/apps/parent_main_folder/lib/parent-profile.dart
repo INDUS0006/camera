@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'services/download_service.dart';
 import 'package:core/api/auth_service.dart';
 import 'package:main_login/main.dart' as main_login;
 import 'services/api_service.dart' as api;
@@ -227,10 +228,6 @@ class StudentData {
         nationality = 'Indian', // Default
         emergencyContactName = _safeString(studentJson['emergency_contact']),
         emergencyContactPhone = '', // Not available in current schema
-        currentSubjects = [], // TODO: Fetch from timetable/classes
-        awards = _getSortedAwards(studentJson['awards']),
-        achievementsList = _parseAwardsToAchievements(_getSortedAwards(studentJson['awards'])),
-        
         // Detailed fields from management API (or fallbacks)
         medicalInfo = _safeString(detailedJson['medical_information'] ?? studentJson['medical_information']),
         
@@ -265,6 +262,23 @@ class StudentData {
         profilePhotoUrl = _safeString(studentJson['profile_photo_url']).isNotEmpty 
             ? _safeString(studentJson['profile_photo_url']) 
             : (_safeString(studentJson['profile_photo']).isNotEmpty ? _safeString(studentJson['profile_photo']) : null);
+
+  static List<Map<String, String>> _parseStudentClasses(dynamic classesJson) {
+     if (classesJson == null || classesJson is! List) return [];
+     return classesJson.map((c) {
+       if (c is! Map) return {'subject': '', 'teacher': ''};
+       return {
+         'subject': _safeString(c['subject_name']),
+         'teacher': c['teacher_name']?.toString() ?? 'TBA',
+       };
+     }).toList().cast<Map<String, String>>();
+  }
+
+  static String _calculateFeeStatus(Map<String, dynamic> json) {
+    final due = (json['due_fee_amount'] as num?)?.toDouble() ?? 0.0;
+    if (due > 0) return 'Due: ₹${due.toStringAsFixed(2)}';
+    return 'Fees Paid';
+  }
 
   static List<Map<String, String>> _parseAwardsToAchievements(dynamic awardsJson) {
     if (awardsJson == null || awardsJson is! List) return [];

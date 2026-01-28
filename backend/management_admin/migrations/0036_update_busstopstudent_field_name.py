@@ -17,23 +17,24 @@ class Migration(migrations.Migration):
                 # No database changes needed - column already exists as 'stop_id'
             ],
             state_operations=[
+                # Commenting out these operations since 0001_initial already has 'bus_stop' field
                 # Remove old field from model state
-                migrations.RemoveField(
-                    model_name='busstopstudent',
-                    name='stop',
-                ),
+                # migrations.RemoveField(
+                #     model_name='busstopstudent',
+                #     name='stop',
+                # ),
                 # Add new field with db_column pointing to existing column
-                migrations.AddField(
-                    model_name='busstopstudent',
-                    name='bus_stop',
-                    field=models.ForeignKey(
-                        db_column='stop_id',
-                        help_text='Bus stop where student boards/alights',
-                        on_delete=django.db.models.deletion.CASCADE,
-                        related_name='stop_students',
-                        to='management_admin.busstop'
-                    ),
-                ),
+                # migrations.AddField(
+                #     model_name='busstopstudent',
+                #     name='bus_stop',
+                #     field=models.ForeignKey(
+                #         db_column='stop_id',
+                #         help_text='Bus stop where student boards/alights',
+                #         on_delete=django.db.models.deletion.CASCADE,
+                #         related_name='stop_students',
+                #         to='management_admin.busstop'
+                #     ),
+                # ),
             ],
         ),
     ]

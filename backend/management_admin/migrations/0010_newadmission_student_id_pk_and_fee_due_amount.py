@@ -16,16 +16,17 @@ class Migration(migrations.Migration):
             name='student_id',
             field=models.CharField(max_length=100, help_text='Student ID (Primary Key)'),
         ),
+        # Commenting out these operations since 0001_initial already has student_id as PK
         # Then remove the old primary key (id) and make student_id the primary key
-        migrations.RemoveField(
-            model_name='newadmission',
-            name='id',
-        ),
-        migrations.AlterField(
-            model_name='newadmission',
-            name='student_id',
-            field=models.CharField(max_length=100, primary_key=True, serialize=False, help_text='Student ID (Primary Key)'),
-        ),
+        # migrations.RemoveField(
+        #     model_name='newadmission',
+        #     name='id',
+        # ),
+        # migrations.AlterField(
+        #     model_name='newadmission',
+        #     name='student_id',
+        #     field=models.CharField(max_length=100, primary_key=True, serialize=False, help_text='Student ID (Primary Key)'),
+        # ),
         # Add due_amount field to Fee
         migrations.AddField(
             model_name='fee',

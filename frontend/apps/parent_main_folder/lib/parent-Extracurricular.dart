@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:main_login/main.dart' as main_login;
+import 'services/api_service.dart' as api;
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
 import 'package:intl/intl.dart';
@@ -35,6 +36,8 @@ class Activity {
 
   const Activity({
     this.id = 0,
+    required this.name,
+    required this.role,
     required this.status,
     required this.schedule,
     required this.time,
@@ -251,7 +254,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
   String? _error;
 
   List<Activity> _activities = [];
-  bool _isLoading = true;
+
   String _errorMessage = '';
 
 
@@ -323,16 +326,6 @@ class _ActivityScreenState extends State<ActivityScreen> {
 
   String _safeString(dynamic val) => val?.toString() ?? '';
 
-  int _calculateAvgAttendance() {
-    if (mockActivities.isEmpty) return 0;
-    int totalParticipation = 0;
-    for (var activity in mockActivities) {
-      totalParticipation += activity.participation;
-    }
-    return (totalParticipation / mockActivities.length).round();
-
-    _fetchActivities();
-  }
 
   Future<void> _fetchActivities() async {
     try {
@@ -416,18 +409,12 @@ class _ActivityScreenState extends State<ActivityScreen> {
 
   AppBar _buildAppBar(BuildContext context) {
     return AppBar(
-
-      title: const Text('Extracurricular Dashboard'),
-      leading: IconButton(
-        icon: const Icon(Icons.arrow_back),
-
       title: const Text(
         'Extracurricular Dashboard',
         style: TextStyle(color: Colors.white),
       ),
       leading: IconButton(
         icon: const Icon(Icons.arrow_back, color: Colors.white),
-
         onPressed: () => Navigator.pop(context),
       ),
       actions: [
@@ -447,9 +434,8 @@ class _ActivityScreenState extends State<ActivityScreen> {
         IconButton(
           icon: const Icon(Icons.person),
           onPressed: () => _handleAction(context, 'Profile'),
-        )
+        ),
         IconButton(
-
           icon: const Icon(Icons.logout),
           onPressed: () => _handleAction(context, 'Logout'),
         ),
@@ -493,7 +479,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
     final avgAttendance = _calculateAvgAttendance();
 
     // The list of stat cards using the custom design and original data
->>>>>>> origin/settings
+    // The list of stat cards using the custom design and original data
     final List<Map<String, dynamic>> originalStats = [
       {
         'number': activeActivitiesCount.toString(),
@@ -687,9 +673,6 @@ class _ActivityScreenState extends State<ActivityScreen> {
                       },
                       separatorBuilder: (context, index) =>
                           const Divider(height: 1, indent: 72, endIndent: 16),
-
-                      itemCount: mockAchievements.length,
-
                     ),
                   ),
 

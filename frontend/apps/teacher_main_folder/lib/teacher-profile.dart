@@ -224,7 +224,7 @@ class _TeacherProfilePageState extends State<TeacherProfilePage> {
       } else if (data['profile_photo'] is String && (data['profile_photo'] as String).isNotEmpty) {
         profilePhotoUrl = data['profile_photo'] as String;
       }
-    }
+    
     
     final specialization = data['subject_specialization'] ?? '';
     if (specialization is String && specialization.isNotEmpty) {

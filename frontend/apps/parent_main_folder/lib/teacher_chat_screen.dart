@@ -712,7 +712,7 @@ class _TeacherChatScreenState extends State<TeacherChatScreen> {
       debugPrint('Teacher username: $_teacherUsername');
       debugPrint('Chat type: teacher-student');
       
-      _chatService = RealtimeChatService(baseWsUrl: 'ws://localhost:8000'); // Use localhost for web
+      _chatService = RealtimeChatService(baseWsUrl: api.ApiService.wsBaseUrl); // Use dynamic base URL
       await _chatService!.connect(roomId: _chatRoomId!, chatType: 'teacher-student');
       _chatSubscription = _chatService!.stream?.listen((event) {
         try {

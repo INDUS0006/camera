@@ -716,6 +716,7 @@ class _ActivityCardWithHoverState extends State<_ActivityCardWithHover> {
                       ),
                     ),
                   ],
+                ],
               ),
             ],
           ),

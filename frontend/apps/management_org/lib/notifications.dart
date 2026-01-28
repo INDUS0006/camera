@@ -966,6 +966,7 @@ class _SearchNotificationSection extends StatelessWidget {
               ),
             ),
           ],
+        ],
       ),
     );
   }
@@ -1210,6 +1211,7 @@ class _NotificationCard extends StatelessWidget {
                     ),
                   ),
                 ],
+              ],
             ),
           ],
         ),

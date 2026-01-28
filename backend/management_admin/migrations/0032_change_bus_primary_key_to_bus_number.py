@@ -148,10 +148,11 @@ class Migration(migrations.Migration):
             ],
             state_operations=[
                 # State operations: update model state
-                migrations.RemoveField(
-                    model_name='bus',
-                    name='bus_id',
-                ),
+                # Commenting out RemoveField for bus_id since 0001_initial already has bus_number as PK
+                # migrations.RemoveField(
+                #     model_name='bus',
+                #     name='bus_id',
+                # ),
                 migrations.AlterField(
                     model_name='bus',
                     name='bus_number',

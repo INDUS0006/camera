@@ -1091,10 +1091,17 @@ class _AddPhotoSection extends StatelessWidget {
                             Text(
                               'Select multiple images (JPG, PNG, GIF)',
                               style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey,
+                              ),
+                            ),
+                          ],
+                        ),
                 ),
               ),
             ),
             const SizedBox(height: 20),
+            Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8F9FA),

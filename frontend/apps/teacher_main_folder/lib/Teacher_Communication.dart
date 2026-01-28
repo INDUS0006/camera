@@ -916,7 +916,7 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
       debugPrint('  Teacher name: $_currentTeacherName -> $teacherName');
       debugPrint('  Contact name: ${contact.name} -> $contactName');
       
-      _chatService = RealtimeChatService(baseWsUrl: 'ws://localhost:8000');
+      _chatService = RealtimeChatService(baseWsUrl: api.ApiService.wsBaseUrl);
       await _chatService!.connect(roomId: roomId, chatType: chatType);
       
       _chatSubscription = _chatService!.stream?.listen((event) {
@@ -1946,6 +1946,7 @@ class ChatContact {
   final String avatar;
   String? className;
   String? grade;
+  String? section; // Added section
   String? subject;
 
   ChatContact({
@@ -1955,6 +1956,7 @@ class ChatContact {
     required this.type,
     required this.avatar,
     this.className,
+    this.grade, // Added grade
     this.section,
     this.subject,
   });
@@ -1992,6 +1994,7 @@ class ChatGroup {
   final List<String> memberIds;
   String? className;
   String? grade;
+  String? section; // Added section
   String? createdBy; // Teacher name who created the group
   String? createdById; // Teacher user ID who created the group
   String? lastMessage;
@@ -2007,6 +2010,7 @@ class ChatGroup {
     required this.memberIds,
     this.className,
     this.grade,
+    this.section, // Added section
     this.createdBy,
     this.createdById,
     this.lastMessage,
@@ -2374,16 +2378,20 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
       final data = await api.ApiService.getGroupMembers(widget.groupId);
       if (data.isNotEmpty) {
         setState(() {
-          _members = List<Map<String, dynamic>>.from(data['members'] ?? []);
+          _members = List<Map<String, dynamic>>.from(data);
+          // extraction of group_name or created_by is confusing here because getGroupMembers only returns members list.
+          // We likely cannot get group_name or created_by from getGroupMembers(groupId).
+          // We should probably remove that logic or fetch group details separately if needed.
+          // For now, I'll comment out the invalid extraction to fix complication.
+          /*
           _currentName = data['group_name'] ?? _currentName;
-          
-          // Extract creator information from the root of the response
           final creator = data['created_by'];
           if (creator != null && creator.toString().toLowerCase() != 'null') {
             _createdBy = creator.toString();
           } else {
             _createdBy = data['created_by_name']?.toString();
           }
+          */
         });
       }
     } catch (e) {
@@ -2910,7 +2918,7 @@ class _ChatScreenState extends State<_ChatScreen> {
       }
       
       debugPrint('Connecting to WS: Room=$roomId, Type=$chatType');
-      _chatService = RealtimeChatService(baseWsUrl: 'ws://localhost:8000');
+      _chatService = RealtimeChatService(baseWsUrl: api.ApiService.wsBaseUrl);
       await _chatService!.connect(roomId: roomId, chatType: chatType);
       
       _chatSubscription = _chatService!.stream?.listen((event) {

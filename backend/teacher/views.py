@@ -7,7 +7,13 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
-import pandas as pd
+try:
+    import pandas as pd
+except ImportError:
+    # Fallback for Python 3.14/Pandas 3.0 dev environment issues
+    import logging
+    logging.getLogger(__name__).warning("Pandas could not be imported. Excel features will be disabled.")
+    pd = None
 import openpyxl
 from io import BytesIO
 from rest_framework.views import APIView

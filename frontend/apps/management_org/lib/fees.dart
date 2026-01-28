@@ -2273,6 +2273,8 @@ class _StatCard extends StatelessWidget {
       ),
     );
   }
+}
+
 class _Header extends StatelessWidget {
   final bool showMenuButton;
   final VoidCallback? onMenuTap;

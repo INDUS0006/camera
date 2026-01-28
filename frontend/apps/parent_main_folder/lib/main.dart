@@ -2888,12 +2888,7 @@ class _WhatsAppChatDialogState extends State<_WhatsAppChatDialog>
     }
   }
 
-  @override
-  void dispose() {
-    _tabController.dispose();
-    _searchController.dispose();
-    super.dispose();
-  }
+
 
   List<Map<String, dynamic>> get _filteredTeachers {
     if (_loadingTeachers) return [];
@@ -6473,6 +6468,149 @@ String _formatChatHeaderDate(String timestamp) {
     }
   } catch (e) {
     return timestamp;
+  }
+}
+
+class DayDetailsDialog extends StatefulWidget {
+  final DateTime date;
+  final String? studentId;
+  final String dateString;
+  final bool isPresent;
+  final bool isAbsent;
+
+  const DayDetailsDialog({
+    super.key,
+    required this.date,
+    this.studentId,
+    required this.dateString,
+    this.isPresent = false,
+    this.isAbsent = false,
+  });
+
+  @override
+  State<DayDetailsDialog> createState() => _DayDetailsDialogState();
+}
+
+class _DayDetailsDialogState extends State<DayDetailsDialog> {
+  bool _isLoading = true;
+  List<dynamic> _exams = [];
+  List<dynamic> _events = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchDayData();
+  }
+
+  Future<void> _fetchDayData() async {
+    try {
+      final exams = await api.ApiService.fetchStudentExams(
+        studentId: widget.studentId,
+      );
+      
+      // Filter exams for the specific date
+      final targetDateStr = intl.DateFormat('yyyy-MM-dd').format(widget.date);
+      final dayExams = exams?.where((e) => e['date'] == targetDateStr).toList() ?? [];
+
+      // Fetch events (mock or real)
+      final allEvents = await api.ApiService.fetchAllEvents(
+        studentId: widget.studentId,
+      );
+      final dayEvents = allEvents?.where((e) {
+        final eventDate = e['date'] ?? e['start_date'] ?? '';
+        return eventDate.toString().startsWith(targetDateStr);
+      }).toList() ?? [];
+
+      if (mounted) {
+        setState(() {
+          _exams = dayExams;
+          _events = dayEvents;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Error fetching day details: $e");
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.dateString),
+      content: SizedBox(
+        width: 400,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildAttendanceSection(),
+              const Divider(),
+              if (_isLoading)
+                const Center(child: CircularProgressIndicator())
+              else ...[
+                _buildListSection('📝 Exams', _exams, 'No exams scheduled'),
+                const SizedBox(height: 10),
+                _buildListSection('🌟 Events', _events, 'No events today'),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAttendanceSection() {
+    String status = 'No Record';
+    Color color = Colors.grey;
+    if (widget.isPresent) {
+      status = 'Present';
+      color = Colors.green;
+    } else if (widget.isAbsent) {
+      status = 'Absent';
+      color = Colors.red;
+    }
+    return Row(
+      children: [
+        const Text('Attendance: ', style: TextStyle(fontWeight: FontWeight.bold)),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(status, style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildListSection(String title, List<dynamic> items, String emptyMsg) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 5),
+        if (items.isEmpty)
+          Text(emptyMsg, style: const TextStyle(color: Colors.grey, fontStyle: FontStyle.italic))
+        else
+          ...items.map((item) => Card(
+            margin: const EdgeInsets.only(bottom: 4),
+            child: ListTile(
+              dense: true,
+              title: Text(item['title'] ?? item['subject'] ?? item['name'] ?? 'Detail'),
+              subtitle: Text(item['description'] ?? item['time'] ?? ''),
+            ),
+          )),
+      ],
+    );
   }
 }
 

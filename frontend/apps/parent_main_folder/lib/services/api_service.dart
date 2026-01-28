@@ -4,27 +4,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 
 class ApiService {
-    /// Fetch bus details for a student by student ID
-    static Future<Map<String, dynamic>?> fetchStudentBusDetails(String studentId) async {
-      final headers = await _getAuthHeaders();
-      final resp = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/management-admin/student/$studentId/bus-details/'),
-        headers: headers,
-      ).timeout(const Duration(seconds: 30));
-      if (resp.statusCode == 200) {
-        return jsonDecode(resp.body) as Map<String, dynamic>;
-      }
-      return null;
-    }
-  static const _base = 'http://127.0.0.1:8000/api/management-admin';
-  static const teachersEndpoint = '$_base/teachers/';
-  static const studentsEndpoint = '$_base/students/';
-  static const communicationsEndpoint = 'http://127.0.0.1:8000/api/student-parent/communications/';
-  static const chatMessagesEndpoint = 'http://127.0.0.1:8000/api/student-parent/chat-messages/';
-  static const parentBase = 'http://127.0.0.1:8000/api/student-parent';
-  static const parentEndpoint = '$parentBase/parent/';
+
 
   static const baseUrl = 'http://localhost:8000/api';
+  static String get wsBaseUrl => baseUrl.replaceFirst('http', 'ws').replaceFirst('/api', '');
   
   /// Fetch bus details for a student by student ID
   static Future<Map<String, dynamic>?> fetchStudentBusDetails(String studentId) async {
@@ -480,6 +463,10 @@ class ApiService {
       return null;
     } catch (e) {
       print('Error sending message with attachment: $e');
+      return null;
+    }
+  }
+
   static Future<Map<String, dynamic>?> fetchAttendanceHistory({String? studentId}) async {
     try {
       final headers = await _getAuthHeaders();
@@ -521,29 +508,6 @@ class ApiService {
     }
   }
 
-  /// Fetch list of teachers
-  static Future<List<dynamic>> fetchTeachers() async {
-    try {
-      final headers = await _getAuthHeaders();
-      final resp = await http
-          .get(Uri.parse(teachersEndpoint), headers: headers)
-          .timeout(const Duration(seconds: 30));
-      
-      if (resp.statusCode == 200) {
-        final data = jsonDecode(resp.body);
-        if (data is List) return data;
-        if (data is Map && data.containsKey('results')) {
-          return data['results'] as List;
-        }
-        return [];
-      }
-      return [];
-    } catch (e) {
-      print('Error fetching teachers: $e');
-      return [];
-    }
-  }
-}
 
   static Future<List<dynamic>?> fetchStudentExams({
     String? studentId,

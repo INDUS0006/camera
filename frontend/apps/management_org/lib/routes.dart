@@ -29,8 +29,6 @@ import 'add_newBus.dart';
 import 'add_event.dart';
 import 'edit_event.dart';
 import 'pages/support_request_page.dart';
-import 'add_event.dart';
-import 'edit_event.dart';
 import 'financial_profiles.dart';
 import 'financial_dashboard.dart';
 
@@ -54,9 +52,6 @@ class ManagementRoutePages {
     ManagementRoutes.awards: (_) => const AwardsManagementPage(),
     ManagementRoutes.financialDashboard: (_) => const FinancialDashboardPage(),
     ManagementRoutes.financialProfiles: (_) => const FinancialProfilesPage(),
-    ManagementRoutes.admissions: (_) => const AdmissionsManagementPage(),
-    ManagementRoutes.departments: (_) => const DepartmentsManagementPage(),
-    ManagementRoutes.awards: (_) => const AwardsManagementPage(),
     ManagementRoutes.rtiAct: (_) => const RTIActPage(),
     ManagementRoutes.busRoutes: (_) => const BusesManagementPage(), // Mapping bus-routes to Buses page
     ManagementRoutes.campusLife: (_) => const CampusLifeManagementPage(),

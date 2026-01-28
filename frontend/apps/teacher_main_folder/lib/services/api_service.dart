@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class ApiService {
   static const _base = 'http://127.0.0.1:8000/api/management-admin';
   static const String baseUrl = 'http://127.0.0.1:8000/api';
+  static String get wsBaseUrl => baseUrl.replaceFirst('http', 'ws').replaceFirst('/api', '');
   static const teachersEndpoint = '$_base/teachers/';
   static const studentsEndpoint = '$_base/students/';
   static const teacherBase = 'http://127.0.0.1:8000/api/teacher';
@@ -197,56 +198,7 @@ class ApiService {
     }
   }
 
-  /// Fetch chat messages between two users using ChatMessage API (new WhatsApp/Telegram-like chat)
-  /// Uses the new ChatMessage model endpoint for real-time chat history
-  static Future<List<Map<String, dynamic>>> fetchChatMessages(String senderUsername, String recipientUsername) async {
-    try {
-      final headers = await _getAuthHeaders();
-      final uri = Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-messages/').replace(
-        queryParameters: {
-          'sender': senderUsername,
-          'recipient': recipientUsername,
-        },
-      );
-      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
-      if (resp.statusCode == 200) {
-        final data = jsonDecode(resp.body);
-        if (data is List) {
-          return List<Map<String, dynamic>>.from(data);
-        }
-        if (data is Map && data.containsKey('results')) {
-          return List<Map<String, dynamic>>.from(data['results'] as List);
-        }
-        return [];
-      }
-      debugPrint('Failed to fetch chat messages: ${resp.statusCode}');
-      return [];
-    } catch (e) {
-      debugPrint('Failed to fetch chat messages: $e');
-      return [];
-    }
-  }
 
-  /// Fetch chat history with a specific user
-  /// @deprecated Use fetchChatMessages instead for real-time chat. This is kept for backward compatibility.
-  static Future<List<dynamic>> fetchChatHistory(String userId) async {
-    try {
-      final headers = await _getAuthHeaders();
-      final uri = Uri.parse('http://127.0.0.1:8000/api/teacher/chat-history/').replace(
-        queryParameters: {'user_id': userId},
-      );
-      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
-      if (resp.statusCode == 200) {
-        final data = jsonDecode(resp.body);
-        if (data is List) return data;
-        return [];
-      }
-      return [];
-    } catch (e) {
-      debugPrint('Failed to fetch chat history: $e');
-      return [];
-    }
-  }
 
   /// Fetch students from teacher's assigned classes via class-students endpoint
   static Future<List<dynamic>> fetchStudentsFromClasses() async {
@@ -360,7 +312,7 @@ class ApiService {
     try {
       final headers = await _getAuthHeaders();
       final resp = await http
-          .get(Uri.parse('http://localhost:8000/api/teacher/timetable/'), headers: headers)
+          .get(Uri.parse('http://127.0.0.1:8000/api/teacher/timetable/'), headers: headers)
           .timeout(const Duration(seconds: 30));
       
       debugPrint('Fetch timetable status: ${resp.statusCode}');
@@ -384,6 +336,260 @@ class ApiService {
     } catch (e) {
       debugPrint('Error fetching timetable: $e');
       return [];
+    }
+  }
+
+  // ============================================================================
+  // MESSAGING & GROUPS (Added to support Teacher_Communication.dart)
+  // ============================================================================
+
+  static Future<List<dynamic>> fetchConversations() async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http
+          .get(Uri.parse('http://127.0.0.1:8000/api/student-parent/conversations/'), headers: headers)
+          .timeout(const Duration(seconds: 15));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is List) return data;
+        if (data is Map && data.containsKey('results')) return data['results'] as List;
+        return [];
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error fetching conversations: $e');
+      return [];
+    }
+  }
+
+  static Future<List<dynamic>> fetchGroups() async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http
+          .get(Uri.parse('http://127.0.0.1:8000/api/student-parent/groups/'), headers: headers)
+          .timeout(const Duration(seconds: 15));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is List) return data;
+        if (data is Map && data.containsKey('results')) return data['results'] as List;
+        return [];
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error fetching groups: $e');
+      return [];
+    }
+  }
+
+  static Future<bool> markGroupRead(String groupId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http
+          .post(Uri.parse('http://127.0.0.1:8000/api/student-parent/groups/$groupId/mark_read/'), headers: headers)
+          .timeout(const Duration(seconds: 5));
+      return resp.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static Future<bool> markConversationRead(String userId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http
+          .post(
+            Uri.parse('http://127.0.0.1:8000/api/student-parent/conversations/mark_read/'), 
+            headers: headers,
+            body: jsonEncode({'sender_id': userId}),
+          )
+          .timeout(const Duration(seconds: 5));
+      return resp.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static Future<dynamic> createGroup(Map<String, dynamic> data) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http
+          .post(
+            Uri.parse('http://127.0.0.1:8000/api/student-parent/groups/'),
+            headers: headers,
+            body: jsonEncode(data),
+          );
+      if (resp.statusCode == 201) return jsonDecode(resp.body);
+      return null;
+    } catch (e) {
+      debugPrint("Error creating group: $e");
+      return null;
+    }
+  }
+
+  static Future<List<dynamic>> getGroupMembers(String groupId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      // Assuming groups endpoint returns members in detail view
+      final resp = await http.get(Uri.parse('http://127.0.0.1:8000/api/student-parent/groups/$groupId/'), headers: headers);
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        return data['members'] as List? ?? [];
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<bool> updateGroupName(String groupId, String name) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http.patch(
+        Uri.parse('http://127.0.0.1:8000/api/student-parent/groups/$groupId/'),
+        headers: headers,
+        body: jsonEncode({'name': name}),
+      );
+      return resp.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static Future<bool> removeGroupMember(String groupId, String userId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http.post(
+        Uri.parse('http://127.0.0.1:8000/api/student-parent/groups/$groupId/remove_member/'),
+        headers: headers,
+        body: jsonEncode({'user_id': userId}),
+      );
+      return resp.statusCode == 200;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static Future<bool> deleteMessage(String messageId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http.delete(
+        Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-messages/$messageId/'),
+        headers: headers,
+      );
+      return resp.statusCode == 204;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  static Future<List<dynamic>> fetchChatMessages(String user1, String user2, {String? otherUserId, String? groupId}) async {
+    try {
+      final headers = await _getAuthHeaders();
+      // Use named params if provided, otherwise fallback to positional logic (though backend likely needs specific params)
+      // If otherUserId/groupId are provided, we should probably use them in query params?
+      // Based on Teacher_Communication usage vs original implementation:
+      // The original implementation used 'user1' and 'user2' query params.
+      // Teacher_Communication passes 'senderUsername' as user1, 'contactUsername/empty' as user2.
+      // And passes 'otherUserId' / 'groupId'.
+      
+      var uri = Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-messages/');
+      final query = <String, String>{
+        'user1': user1,
+        'user2': user2,
+      };
+      if (otherUserId != null) query['other_user_id'] = otherUserId;
+      if (groupId != null) query['group_id'] = groupId;
+      
+      uri = uri.replace(queryParameters: query);
+      
+      final resp = await http.get(uri, headers: headers);
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is List) return data;
+        if (data is Map && data.containsKey('results')) return data['results'] as List;
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error fetching chat messages: $e');
+      return [];
+    }
+  }
+
+  static Future<List<dynamic>> fetchChatHistory(String contactId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http.get(
+        Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-messages/?other_user_id=$contactId'), 
+        headers: headers
+      );
+      if (resp.statusCode == 200) {
+         final data = jsonDecode(resp.body);
+         if (data is List) return data;
+         if (data is Map && data.containsKey('results')) return data['results'] as List;
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>?> sendMessageWithAttachment({
+    required String recipient, 
+    String? messageText,
+    String? filePath,
+    List<int>? fileBytes,
+    String? fileName,
+    String? messageType,
+    String? groupId,
+    String? otherUserId,
+    String? repliedTo,
+  }) async {
+    try {
+      final headers = await _getAuthHeaders();
+      headers.remove('Content-Type'); 
+      
+      var request = http.MultipartRequest(
+        'POST',
+        Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-messages/'),
+      );
+      
+      request.headers.addAll(headers);
+      
+      // Fields expected by usage
+      if (recipient.isNotEmpty) request.fields['recipient'] = recipient;
+      if (messageText != null && messageText.isNotEmpty) request.fields['message'] = messageText;
+      if (groupId != null && groupId.isNotEmpty) request.fields['group_id'] = groupId;
+      if (otherUserId != null && otherUserId.isNotEmpty) request.fields['recipient_id'] = otherUserId; // Map to what backend likely expects
+      if (repliedTo != null) request.fields['reply_to'] = repliedTo;
+      
+      // Handle File
+      if (fileBytes != null && fileName != null) {
+        // Web or Bytes
+        request.files.add(http.MultipartFile.fromBytes(
+          'attachment',
+          fileBytes,
+          filename: fileName,
+        ));
+      } else if (filePath != null && filePath.isNotEmpty) {
+        // Mobile/Desktop File Path
+        request.files.add(await http.MultipartFile.fromPath(
+          'attachment',
+          filePath,
+          filename: fileName,
+        ));
+      }
+
+      final streamedResponse = await request.send();
+      final response = await http.Response.fromStream(streamedResponse);
+      
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      debugPrint('Failed to send message: ${response.statusCode} - ${response.body}');
+      return null;
+    } catch (e) {
+      debugPrint("Error sending message: $e");
+      return null;
     }
   }
 }

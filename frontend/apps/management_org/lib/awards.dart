@@ -214,21 +214,22 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
         });
       }
     } catch (e) {
-        _errorMessage = e.toString();
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _errorMessage = e.toString();
+          _isLoading = false;
+        });
+      }
     }
   }
 
+  Future<void> _fetchStudentNames(String studentIds) async {
     if (studentIds.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Please enter a Student ID"), backgroundColor: Colors.amber),
       );
       return;
     }
-=======
-    if (studentIds.isEmpty) return;
->>>>>>> origin/settings
     
     setState(() => _isSearchingStudent = true);
     try {
@@ -1827,6 +1828,9 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
           itemCount: _filteredAwards.length,
           itemBuilder: (context, index) {
             return _buildAwardCard(_filteredAwards[index], index);
+          },
+        );
+      },
     );
   }
 
@@ -1877,6 +1881,7 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(),
                     ),
+                ],
               ),
             ],
           ),

@@ -43,14 +43,15 @@ class Migration(migrations.Migration):
         migrations.RunPython(populate_employee_no_for_existing_teachers, reverse_populate_employee_no),
         
         # Step 2: Remove the unwanted fields first
-        migrations.RemoveField(
-            model_name='teacher',
-            name='primary_room_id',
-        ),
-        migrations.RemoveField(
-            model_name='teacher',
-            name='class_teacher_section_id',
-        ),
+        # Commenting out these RemoveField operations since fields don't exist in 0001_initial
+        # migrations.RemoveField(
+        #     model_name='teacher',
+        #     name='primary_room_id',
+        # ),
+        # migrations.RemoveField(
+        #     model_name='teacher',
+        #     name='class_teacher_section_id',
+        # ),
         
         # Step 3: Make employee_no non-nullable
         migrations.AlterField(

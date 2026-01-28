@@ -1237,6 +1237,7 @@ class _DepartmentCard extends StatelessWidget {
                     ),
                   ),
                 ],
+              ],
             ),
           ],
         ),

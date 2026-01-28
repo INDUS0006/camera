@@ -37,7 +37,8 @@ class BusDetailsApp extends StatelessWidget {
 
 // Converted to StatefulWidget to manage alert state
 class BusDetailsPage extends StatefulWidget {
-  const BusDetailsPage({super.key});
+  final String? studentId;
+  const BusDetailsPage({super.key, this.studentId});
 
   @override
   State<BusDetailsPage> createState() => _BusDetailsPageState();
@@ -48,6 +49,17 @@ class _BusDetailsPageState extends State<BusDetailsPage>
   // Mock state for proximity alert setting (in minutes)
   // (Previously unused) proximity threshold can be added here when needed
   late TabController _tabController;
+
+  bool _isLoading = true;
+  String? _errorMessage;
+  final ApiService _apiService = ApiService();
+  Map<String, dynamic>? _busData;
+  List<Map<String, dynamic>> _morningStops = [];
+  List<Map<String, dynamic>> _afternoonStops = [];
+  List<Map<String, dynamic>> _deviationLog = [];
+
+  Map<String, dynamic>? get firstMorningStop =>
+      _morningStops.isNotEmpty ? _morningStops.first : null;
 
   @override
   void initState() {
