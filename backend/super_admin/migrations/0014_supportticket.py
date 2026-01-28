@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
-        ('super_admin', '0013_fix_null_school_ids'),
+        ('super_admin', '0001_initial'),
     ]
 
     operations = [

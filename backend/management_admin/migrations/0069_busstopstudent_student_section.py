@@ -10,9 +10,4 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='busstopstudent',
-            name='student_section',
-            field=models.CharField(blank=True, default='', help_text='Student section (cached from student table)', max_length=50),
-        ),
     ]

@@ -10,12 +10,4 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RemoveField(
-            model_name='busstopstudent',
-            name='student_grade',
-        ),
-        migrations.RemoveField(
-            model_name='teacher',
-            name='class_teacher_grade',
-        ),
     ]

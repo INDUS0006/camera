@@ -1856,7 +1856,6 @@ class AwardViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     
     def get_permissions(self):
         """Allow read/create/update/delete without auth for development - can be adjusted"""
-        def get_permissions(self):
         # Allow public access for downloading templates if needed, otherwise strict
         if self.action in ['download_template']:
             return [AllowAny()]
@@ -2377,7 +2376,7 @@ class BusStopStudentViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             return [AllowAny()]
         return [IsAuthenticated(), IsManagementAdmin()]
     
-   def get_queryset(self):
+    def get_queryset(self):
         """Filter bus stop students by school_id"""
         queryset = super().get_queryset()
         

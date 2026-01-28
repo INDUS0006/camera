@@ -510,18 +510,6 @@ class NewAdmissionSerializer(SchoolIdMixin, serializers.ModelSerializer):
         fields = [
             'student_id', 'school_id', 'student_name', 'parent_name',
             'date_of_birth', 'gender', 'applying_class', 'section',
-
-
-# -------------- FIXED SERIALIZER BELOW -----------------
-class NewAdmissionSerializer(SchoolIdMixin, serializers.ModelSerializer):
-    generated_password = serializers.CharField(read_only=True)
-    created_student = StudentSerializer(read_only=True)
-    
-    class Meta:
-        model = NewAdmission
-        fields = [
-            'student_id', 'school_id', 'student_name', 'parent_name',
-            'date_of_birth', 'gender', 'applying_class', 'section',
             'address', 'category', 'status',
             'admission_number', 'email', 'parent_phone', 'emergency_contact',
             'medical_information', 'blood_group', 'previous_school', 'remarks',

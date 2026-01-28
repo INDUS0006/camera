@@ -10,18 +10,8 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RemoveField(
-            model_name='fee',
-            name='grade',
-        ),
-        migrations.RemoveField(
-            model_name='newadmission',
-            name='grade',
-        ),
-        migrations.RemoveField(
-            model_name='student',
-            name='grade',
-        ),
+
+
         migrations.AddField(
             model_name='teacher',
             name='marital_status',

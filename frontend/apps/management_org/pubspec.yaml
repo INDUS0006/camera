@@ -39,12 +39,11 @@ dependencies:
   google_fonts: ^6.1.0
   url_launcher: ^6.2.1
   excel: ^4.0.0
-  file_picker: ^8.0.0
+  file_picker: ^10.3.8
   
   # Main login package for navigation
   main_login:
     path: ../../main_login
-  file_picker: ^10.3.8
 
 
 dev_dependencies:

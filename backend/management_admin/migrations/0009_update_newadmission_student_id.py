@@ -23,7 +23,7 @@ def reverse_populate_student_ids(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('management_admin', '0008_fee'),
+        ('management_admin', '0008_alter_event_options_event_date'),
     ]
 
     operations = [

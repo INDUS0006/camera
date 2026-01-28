@@ -6,7 +6,7 @@ from django.db import migrations
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('management_admin', '0060_alter_award_category'),
+        ('management_admin', '0054_alter_award_options_and_more'),
     ]
 
     operations = [

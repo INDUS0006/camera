@@ -35,7 +35,7 @@ def reverse_populate_employee_no(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('management_admin', '0044_alter_student_profile_photo_and_more'),
+        ('management_admin', '0039_change_busstop_id_to_formatted_string'),
     ]
 
     operations = [

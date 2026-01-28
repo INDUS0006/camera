@@ -18,22 +18,7 @@ class Migration(migrations.Migration):
             model_name='award',
             name='document',
         ),
-        migrations.RemoveField(
-            model_name='student',
-            name='achievements',
-        ),
-        migrations.RemoveField(
-            model_name='student',
-            name='activities',
-        ),
-        migrations.RemoveField(
-            model_name='student',
-            name='leadership',
-        ),
-        migrations.RemoveField(
-            model_name='student',
-            name='participation',
-        ),
+
         migrations.RemoveField(
             model_name='teacher',
             name='emergency_contact_relation',

@@ -6,7 +6,7 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('management_admin', '0037_alter_bus_options_alter_busstopstudent_options_and_more'),
+        ('management_admin', '0036_update_busstopstudent_field_name'),
     ]
 
     operations = [

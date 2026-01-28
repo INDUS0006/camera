@@ -114,7 +114,7 @@ def reverse_prepare_database(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('management_admin', '0013_change_student_id_to_charfield'),
+        ('management_admin', '0012_galleryimage_caption_galleryimage_uploaded_at'),
     ]
 
     operations = [

@@ -8,7 +8,7 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('super_admin', '0014_school_logo'),
+        ('super_admin', '0001_initial'),
         ('management_admin', '0012_galleryimage_caption_galleryimage_uploaded_at'),
     ]
 

@@ -80,10 +80,10 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': config('SUPABASE_DB_NAME', default='postgres'),
-        'USER': config('SUPABASE_DB_USER', default='postgres.qdubnprylmqiitsifyfb'),
-        'PASSWORD': config('SUPABASE_DB_PASSWORD', default='Indus@2025'),
-        'HOST': config('SUPABASE_POOLER_HOST', default='aws-1-ap-northeast-2.pooler.supabase.com'),
-        'PORT': config('SUPABASE_DB_PORT', default='6543'),
+        'USER': config('SUPABASE_DB_USER', default='postgres.udbhksgcebsrggqpkdcs'),
+        'PASSWORD': config('SUPABASE_DB_PASSWORD', default='Sairam@2026!'),
+        'HOST': config('SUPABASE_POOLER_HOST', default='aws-1-ap-southeast-2.pooler.supabase.com'),
+        'PORT': config('SUPABASE_DB_PORT', default='5432'),
         'OPTIONS': {
             'connect_timeout': 10,
             'sslmode': 'require',  # Supabase requires SSL

@@ -37,7 +37,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('super_admin', '0001_initial'),
-        ('management_admin', '0031_add_profile_photo_and_school_id_fixes'),
+        ('management_admin', '0019_rename_amount_to_total_amount'),
     ]
 
     operations = [

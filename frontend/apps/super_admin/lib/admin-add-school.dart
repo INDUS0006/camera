@@ -132,7 +132,7 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
       if (response.success) {
         if (mounted) {
           final message = response.data is Map<String, dynamic> &&
-                  response.data['message'] != null
+                   response.data['message'] != null
               ? response.data['message']
               : 'School added successfully!';
           _showSnackBar(message, isError: false);

@@ -21,22 +21,9 @@ def reverse_migrate_total_amount_to_amount(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('management_admin', '0018_fee_amount_to_be_paid_fee_total_amount'),
+        ('management_admin', '0015_update_foreign_keys_to_email'),
     ]
 
     operations = [
-        # First, ensure all existing records have total_amount set from amount
-        migrations.RunPython(migrate_amount_to_total_amount, reverse_migrate_total_amount_to_amount),
-        # Remove the old nullable total_amount field
-        migrations.RemoveField(
-            model_name='fee',
-            name='total_amount',
-        ),
-        # Rename amount to total_amount
-        migrations.RenameField(
-            model_name='fee',
-            old_name='amount',
-            new_name='total_amount',
-        ),
     ]
 
