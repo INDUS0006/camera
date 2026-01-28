@@ -214,20 +214,21 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
         });
       }
     } catch (e) {
-      setState(() {
         _errorMessage = e.toString();
         _isLoading = false;
       });
     }
   }
 
-  Future<void> _fetchStudentNames(String studentIds) async {
     if (studentIds.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Please enter a Student ID"), backgroundColor: Colors.amber),
       );
       return;
     }
+=======
+    if (studentIds.isEmpty) return;
+>>>>>>> origin/settings
     
     setState(() => _isSearchingStudent = true);
     try {
@@ -1826,9 +1827,6 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
           itemCount: _filteredAwards.length,
           itemBuilder: (context, index) {
             return _buildAwardCard(_filteredAwards[index], index);
-          },
-        );
-      },
     );
   }
 
@@ -1871,14 +1869,14 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                    onPressed: () => _deleteAward(award),
-                    tooltip: "Delete Award",
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                  ),
-                ],
+                  if (ApiService().userRole != 'financial')
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                      onPressed: () => _deleteAward(award),
+                      tooltip: "Delete Award",
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
               ),
             ],
           ),
@@ -2579,4 +2577,3 @@ class GlassContainer extends StatelessWidget {
     );
   }
 }
-

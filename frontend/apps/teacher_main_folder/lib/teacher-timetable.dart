@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'services/api_service.dart' as api;
 
 // ---------------------- Main Function ----------------------
 void main() {
@@ -45,195 +46,82 @@ class TeacherTimetableScreen extends StatefulWidget {
 class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
   // --------------------- State Variables ---------------------
   DateTime currentWeek = DateTime.now();
-  String currentView = 'weekly'; // Corresponds to the active view-btn
+  String currentView = 'weekly';
+  bool _isLoading = true;
+  List<Map<String, dynamic>> _timetableEntries = [];
+  List<String> _timeSlots = [];
+  
+  final List<String> _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-  // --------------------- Timetable Data ---------------------
-  final Map<String, Map<String, Map<String, String>?>> timetableData = const {
-    "8:00 AM": {
-      "Monday": {
-        "subject": "mathematics",
-        "class": "Class 10A",
-        "room": "Room 101",
-      },
-      "Tuesday": {
-        "subject": "physics",
-        "class": "Class 11B",
-        "room": "Lab 201",
-      },
-      "Wednesday": {
-        "subject": "mathematics",
-        "class": "Class 12A",
-        "room": "Room 102",
-      },
-      "Thursday": {
-        "subject": "chemistry",
-        "class": "Class 11A",
-        "room": "Lab 202",
-      },
-      "Friday": {
-        "subject": "mathematics",
-        "class": "Class 10B",
-        "room": "Room 101",
-      },
-      "Saturday": null,
-    },
-    "9:00 AM": {
-      "Monday": {"subject": "science", "class": "Class 9A", "room": "Lab 101"},
-      "Tuesday": {
-        "subject": "mathematics",
-        "class": "Class 10A",
-        "room": "Room 101",
-      },
-      "Wednesday": {
-        "subject": "english",
-        "class": "Class 11A",
-        "room": "Room 103",
-      },
-      "Thursday": {
-        "subject": "mathematics",
-        "class": "Class 12B",
-        "room": "Room 102",
-      },
-      "Friday": {"subject": "physics", "class": "Class 11B", "room": "Lab 201"},
-      "Saturday": null,
-    },
-    "10:00 AM": {
-      "Monday": {"subject": "history", "class": "Class 8A", "room": "Room 104"},
-      "Tuesday": {
-        "subject": "chemistry",
-        "class": "Class 12A",
-        "room": "Lab 202",
-      },
-      "Wednesday": {
-        "subject": "mathematics",
-        "class": "Class 10B",
-        "room": "Room 101",
-      },
-      "Thursday": {
-        "subject": "english",
-        "class": "Class 9A",
-        "room": "Room 103",
-      },
-      "Friday": {
-        "subject": "mathematics",
-        "class": "Class 11A",
-        "room": "Room 101",
-      },
-      "Saturday": null,
-    },
-    "11:00 AM": {
-      "Monday": {
-        "subject": "mathematics",
-        "class": "Class 11A",
-        "room": "Room 101",
-      },
-      "Tuesday": {
-        "subject": "science",
-        "class": "Class 10A",
-        "room": "Lab 101",
-      },
-      "Wednesday": {
-        "subject": "physics",
-        "class": "Class 12A",
-        "room": "Lab 201",
-      },
-      "Thursday": {
-        "subject": "mathematics",
-        "class": "Class 10A",
-        "room": "Room 101",
-      },
-      "Friday": {
-        "subject": "chemistry",
-        "class": "Class 11B",
-        "room": "Lab 202",
-      },
-      "Saturday": null,
-    },
-    "12:00 PM": {
-      "Monday": null,
-      "Tuesday": null,
-      "Wednesday": null,
-      "Thursday": null,
-      "Friday": null,
-      "Saturday": null,
-    },
-    "1:00 PM": {
-      "Monday": {
-        "subject": "english",
-        "class": "Class 10A",
-        "room": "Room 103",
-      },
-      "Tuesday": {
-        "subject": "mathematics",
-        "class": "Class 12A",
-        "room": "Room 101",
-      },
-      "Wednesday": {
-        "subject": "chemistry",
-        "class": "Class 11A",
-        "room": "Lab 202",
-      },
-      "Thursday": {
-        "subject": "physics",
-        "class": "Class 10B",
-        "room": "Lab 201",
-      },
-      "Friday": {
-        "subject": "english",
-        "class": "Class 11A",
-        "room": "Room 103",
-      },
-      "Saturday": null,
-    },
-    "2:00 PM": {
-      "Monday": {"subject": "physics", "class": "Class 11A", "room": "Lab 201"},
-      "Tuesday": {
-        "subject": "english",
-        "class": "Class 9A",
-        "room": "Room 103",
-      },
-      "Wednesday": {
-        "subject": "mathematics",
-        "class": "Class 10A",
-        "room": "Room 101",
-      },
-      "Thursday": {
-        "subject": "science",
-        "class": "Class 11B",
-        "room": "Lab 101",
-      },
-      "Friday": {
-        "subject": "mathematics",
-        "class": "Class 12A",
-        "room": "Room 102",
-      },
-      "Saturday": null,
-    },
-    "3:00 PM": {
-      "Monday": {
-        "subject": "chemistry",
-        "class": "Class 10A",
-        "room": "Lab 202",
-      },
-      "Tuesday": {
-        "subject": "mathematics",
-        "class": "Class 11B",
-        "room": "Room 101",
-      },
-      "Wednesday": {
-        "subject": "english",
-        "class": "Class 12A",
-        "room": "Room 103",
-      },
-      "Thursday": {
-        "subject": "mathematics",
-        "class": "Class 10B",
-        "room": "Room 101",
-      },
-      "Friday": {"subject": "physics", "class": "Class 11A", "room": "Lab 201"},
-      "Saturday": null,
-    },
-  };
+  @override
+  void initState() {
+    super.initState();
+    _fetchTimetable();
+  }
+
+  Future<void> _fetchTimetable() async {
+    setState(() => _isLoading = true);
+    
+    try {
+      final entries = await api.ApiService.fetchTimetable();
+      
+      // Generate unique sorted time slots from entries
+      final slots = <String>{};
+      for (var entry in entries) {
+        final startTime = entry['start_time'] as String;
+        final formatted = _formatTimeSlot(startTime);
+        slots.add(formatted);
+      }
+      
+      final sortedSlots = slots.toList()..sort((a, b) {
+        int to24(String t) {
+          final h = int.parse(t.split(':')[0]);
+          final m = int.parse(t.split(':')[1].split(' ')[0]);
+          final isPM = t.contains('PM');
+          return (isPM && h != 12 ? h + 12 : (h == 12 && !isPM ? 0 : h)) * 100 + m;
+        }
+        return to24(a).compareTo(to24(b));
+      });
+      
+      setState(() {
+        _timetableEntries = entries;
+        _timeSlots = sortedSlots.isEmpty ? [
+          '8:00 AM', '9:00 AM', '10:00 AM', '11:00 AM',
+          '12:00 PM', '1:00 PM', '2:00 PM', '3:00 PM'
+        ] : sortedSlots;
+        _isLoading = false;
+      });
+    } catch (e) {
+      debugPrint('Error fetching timetable: $e');
+      setState(() => _isLoading = false);
+    }
+  }
+
+  String _formatTimeSlot(String time24) {
+    try {
+      final parts = time24.split(':');
+      var hour = int.parse(parts[0]);
+      final minute = int.parse(parts[1]);
+      final ampm = hour >= 12 ? 'PM' : 'AM';
+      hour = hour % 12;
+      if (hour == 0) hour = 12;
+      return '$hour:${minute.toString().padLeft(2, '0')} $ampm';
+    } catch (e) {
+      return time24;
+    }
+  }
+
+  Map<String, dynamic>? _getEntryForDayAndTime(int dayIndex, String timeSlot) {
+    for (var entry in _timetableEntries) {
+      if (entry['day_of_week'] == dayIndex) {
+        final startTime = entry['start_time'] as String;
+        if (_formatTimeSlot(startTime) == timeSlot) {
+          return entry;
+        }
+      }
+    }
+    return null;
+  }
 
   // ----------------------- Navigation Logic ------------------------
   void nextWeek() {
@@ -245,154 +133,125 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
   }
 
   void setView(String view) {
-    setState(() {
-      currentView = view;
-      // Removed mock alerts here as the views will now render the content below
-    });
+    setState(() => currentView = view);
   }
 
   String get weekDisplay {
-    // Dart's weekday starts with Monday=1, Sunday=7. The logic below calculates the Monday of the current week.
     DateTime start = currentWeek.subtract(
       Duration(days: currentWeek.weekday == 7 ? 6 : currentWeek.weekday - 1),
     );
     return "Week of ${DateFormat('MMMM d, yyyy').format(start)}";
   }
 
-  // Helper to get today's classes for the Daily view
-  List<Map<String, String>> get dailyClasses {
+  List<Map<String, dynamic>> get dailyClasses {
     final today = DateFormat('EEEE').format(DateTime.now());
-    List<Map<String, String>> list = [];
-    for (var entry in timetableData.entries) {
-      final classData = entry.value[today];
-      if (classData != null) {
-        list.add({...classData, 'time': entry.key});
-      }
-    }
-    return list;
+    final dayIndex = _days.indexOf(today);
+    if (dayIndex == -1) return [];
+    
+    return _timetableEntries.where((entry) => entry['day_of_week'] == dayIndex).toList()
+      ..sort((a, b) => (a['start_time'] as String).compareTo(b['start_time'] as String));
   }
 
   // ----------------------- UI BUILD ------------------------
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return Scaffold(
-          backgroundColor: const Color(0xFFF8F9FA),
-          // --- Custom AppBar Implementation (Matching Image) ---
-          appBar: PreferredSize(
-            preferredSize: const Size.fromHeight(kToolbarHeight),
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0xFF667eea), Color(0xFF764ba2)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 4.0)],
-              ),
-              child: AppBar(
-                backgroundColor: Colors.transparent, // Use Container gradient
-                elevation: 0,
-                // Leading: Back Arrow
-                leading: IconButton(
-                  icon: const Icon(Icons.arrow_back, color: Colors.white),
-                  onPressed: () {
-                    // Back action
-                  },
-                ),
-                // Title: "Teacher Timetable"
-                title: const Text(
-                  "Teacher Timetable",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                // Actions: Refresh/Loop icon and Person icon
-                actions: [
-                  IconButton(
-                    icon: const Icon(
-                      Icons.refresh_outlined,
-                      color: Colors.white,
-                    ),
-                    onPressed: () {
-                      // Refresh action
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.person_outline, color: Colors.white),
-                    onPressed: () {
-                      // Profile action
-                    },
-                  ),
-                ],
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8F9FA),
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF667eea), Color(0xFF764ba2)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 4.0)],
+          ),
+          child: AppBar(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+            title: const Text(
+              "My Timetable",
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
               ),
             ),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.refresh_outlined, color: Colors.white),
+                onPressed: _fetchTimetable,
+              ),
+            ],
           ),
-          // --- END AppBar Implementation ---
-          body: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1200),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildPageHeader(),
-                          const SizedBox(height: 30),
-                          // Stat Cards: Horizontal, sliding view (Overflow fixed by reducing height)
-                          _buildStatsHorizontalList(),
-                          const SizedBox(height: 30),
-                          _buildTimetableControls(),
-                          const SizedBox(height: 30),
-                          // Conditional content rendering based on selected view
-                          _buildTimetableContent(),
-                          const SizedBox(height: 20),
-                          _buildLegend(),
-                        ],
+        ),
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1200),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildPageHeader(),
+                            const SizedBox(height: 30),
+                            _buildStatsHorizontalList(),
+                            const SizedBox(height: 30),
+                            _buildTimetableControls(),
+                            const SizedBox(height: 30),
+                            _buildTimetableContent(),
+                            const SizedBox(height: 20),
+                            _buildLegend(),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        );
-      },
+              ],
+            ),
     );
   }
 
-  // --- Page Header Section
   Widget _buildPageHeader() {
-    return Column(
+    return const Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: const [
-        // Removed the large gradient "Teacher Timetable" title as it's in the AppBar now
+      children: [
         SizedBox(height: 10),
         Text(
-          "Manage your class schedule and view upcoming sessions",
+          "View your class schedule and upcoming sessions",
           style: TextStyle(fontSize: 16, color: Color(0xFF666666)),
         ),
       ],
     );
   }
 
-  // --- Stats Horizontal List Section (Reduced height to fix overflow)
   Widget _buildStatsHorizontalList() {
+    final totalClasses = _timetableEntries.where((e) => e['entry_type'] == 'class').length;
+    final totalBreaks = _timetableEntries.where((e) => e['entry_type'] == 'break').length;
+    final totalLunch = _timetableEntries.where((e) => e['entry_type'] == 'lunch').length;
+    final todayClasses = dailyClasses.length;
+
     final List<Map<String, String>> stats = [
-      {"icon": "📅", "number": "25", "label": "Classes This Week"},
-      {"icon": "⏰", "number": "5", "label": "Hours Today"},
-      {"icon": "👥", "number": "150", "label": "Total Students"},
-      {"icon": "📚", "number": "4", "label": "Subjects"},
+      {"icon": "📅", "number": "$totalClasses", "label": "Total Classes"},
+      {"icon": "⏰", "number": "$todayClasses", "label": "Classes Today"},
+      {"icon": "☕", "number": "$totalBreaks", "label": "Break Slots"},
+      {"icon": "🍴", "number": "$totalLunch", "label": "Lunch Slots"},
     ];
 
     return SizedBox(
-      // REDUCED HEIGHT to clear vertical overflow on small screens
       height: 170,
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
@@ -410,45 +269,62 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
 
   Widget _statCard(String icon, String number, String label) {
     return Container(
-      width: 170, // Fixed width for horizontal scrolling
-      // REDUCED VERTICAL PADDING to ensure content fits
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+      width: 170,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(15),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 5),
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(icon, style: const TextStyle(fontSize: 40)),
-          const SizedBox(height: 10), // Reduced spacing
-          Text(
-            number,
-            style: const TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.w700,
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: const BoxDecoration(
               color: Color(0xFF667eea),
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
+              ),
             ),
           ),
-          const SizedBox(height: 5),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 14, color: Color(0xFF666666)),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(icon, style: const TextStyle(fontSize: 32)),
+                const SizedBox(height: 6),
+                Text(
+                  number,
+                  style: const TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF667eea),
+                  ),
+                ),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  // --- Timetable Controls Section
   Widget _buildTimetableControls() {
     return Container(
       padding: const EdgeInsets.all(25),
@@ -464,23 +340,19 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
         ],
       ),
       child: Wrap(
-        // Use Wrap for layout flexibility to avoid overflow on small screens
         alignment: WrapAlignment.spaceBetween,
-        spacing: 20, // Horizontal space between children
-        runSpacing: 20, // Vertical space between lines when wrapping
+        spacing: 20,
+        runSpacing: 20,
         children: [
-          // Week navigation group (FIX: Added Expanded to the Text widget)
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               _navButton("‹", previousWeek),
               const SizedBox(width: 15),
-              // FIX: Use Expanded to force the date text to wrap or shrink if necessary
               Expanded(
                 child: Text(
                   weekDisplay,
-                  textAlign: TextAlign
-                      .center, // Added alignment for better appearance when wrapped
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
@@ -491,14 +363,11 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
               _navButton("›", nextWeek),
             ],
           ),
-
-          // View Modes group
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               _viewButton("Weekly", "weekly"),
               _viewButton("Daily", "daily"),
-              _viewButton("Monthly", "monthly"),
             ],
           ),
         ],
@@ -549,20 +418,13 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
     );
   }
 
-  // --- Main Timetable Content Switcher ---
   Widget _buildTimetableContent() {
-    switch (currentView) {
-      case 'daily':
-        return _buildDailyTimetable();
-      case 'monthly':
-        return _buildMonthlyView();
-      case 'weekly':
-      default:
-        return _buildTimetableBox();
+    if (currentView == 'daily') {
+      return _buildDailyTimetable();
     }
+    return _buildTimetableBox();
   }
 
-  // --- Weekly View (The original table) ---
   Widget _buildTimetableBox() {
     return Container(
       decoration: BoxDecoration(
@@ -579,16 +441,14 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Padding(
-          padding: const EdgeInsets.all(20), // Reduced table padding slightly
+          padding: const EdgeInsets.all(20),
           child: Table(
             border: TableBorder.all(color: const Color(0xFFE9ECEF), width: 1),
             defaultColumnWidth: const IntrinsicColumnWidth(),
             columnWidths: const {0: IntrinsicColumnWidth(flex: 1.0)},
             children: [
               _buildTableHeader(),
-              ...timetableData.entries.map(
-                (entry) => _buildTableRow(entry.key, entry.value),
-              ),
+              ..._timeSlots.map((timeSlot) => _buildTableRow(timeSlot)),
             ],
           ),
         ),
@@ -607,12 +467,7 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
       ),
       children: [
         _headerCell("Time"),
-        _headerCell("Monday"),
-        _headerCell("Tuesday"),
-        _headerCell("Wednesday"),
-        _headerCell("Thursday"),
-        _headerCell("Friday"),
-        _headerCell("Saturday"),
+        ..._days.map((day) => _headerCell(day)),
       ],
     );
   }
@@ -633,27 +488,18 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
     );
   }
 
-  TableRow _buildTableRow(
-    String time,
-    Map<String, Map<String, String>?> sessions,
-  ) {
+  TableRow _buildTableRow(String timeSlot) {
     DateTime now = DateTime.now();
     String today = DateFormat('EEEE').format(now);
 
     return TableRow(
       children: [
-        _timeCell(time),
-        ...[
-          "Monday",
-          "Tuesday",
-          "Wednesday",
-          "Thursday",
-          "Friday",
-          "Saturday",
-        ].map((day) {
+        _timeCell(timeSlot),
+        ..._days.map((day) {
           bool highlight = (day == today);
-          var classData = sessions[day];
-          return _classCell(classData, highlight);
+          final dayIndex = _days.indexOf(day);
+          var entry = _getEntryForDayAndTime(dayIndex, timeSlot);
+          return _classCell(entry, highlight);
         }),
       ],
     );
@@ -676,84 +522,167 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
     );
   }
 
-  Widget _classCell(Map<String, String>? data, bool highlight) {
+  Widget _classCell(Map<String, dynamic>? entry, bool highlight) {
     Color cellColor = highlight
         ? const Color(0xFF667eea).withOpacity(0.1)
         : Colors.white;
 
+    if (entry == null) {
+      return Container(
+        padding: const EdgeInsets.all(10),
+        color: cellColor,
+        child: const Center(
+          child: Text(
+            "Free",
+            style: TextStyle(
+              color: Color(0xFFCCCCCC),
+              fontStyle: FontStyle.italic,
+              fontSize: 12,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final entryType = entry['entry_type'] ?? 'class';
+    Color color;
+    
+    if (entryType == 'break') {
+      color = const Color(0xFFED8936);
+    } else if (entryType == 'lunch') {
+      color = const Color(0xFF48BB78);
+    } else {
+      color = const Color(0xFF667eea);
+    }
+
     return Container(
       padding: const EdgeInsets.all(10),
       color: cellColor,
-      child: data == null
-          ? const Center(
-              child: Text(
-                "Free",
+      child: InkWell(
+        onTap: () => _showEntryDetails(entry),
+        child: Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.2),
+            border: Border.all(color: color, width: 2),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (entryType != 'class')
+                Icon(
+                  entryType == 'break' ? Icons.coffee_rounded : Icons.restaurant_rounded,
+                  color: color,
+                  size: 16,
+                ),
+              Text(
+                entry['subject'] ?? (entryType == 'break' ? 'Break' : 'Lunch'),
+                textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Color(0xFFCCCCCC),
-                  fontStyle: FontStyle.italic,
+                  color: color,
+                  fontWeight: FontWeight.w600,
                   fontSize: 12,
                 ),
               ),
-            )
-          : InkWell(
-              onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Class Details:\n\nSubject: ${data["subject"]!.toUpperCase()}\nClass: ${data["class"]}\nRoom: ${data["room"]}',
-                    ),
-                    duration: const Duration(seconds: 3),
+              if (entryType == 'class' && entry['class_obj'] != null) ...[
+                const SizedBox(height: 3),
+                Text(
+                  'Class ${entry['class_obj']['name']} - ${entry['class_obj']['section']}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: color, fontSize: 10),
+                ),
+              ],
+              if (entry['room'] != null && entry['room'].toString().isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  entry['room'],
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: color.withOpacity(0.7),
+                    fontSize: 10,
                   ),
-                );
-              },
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  gradient: _subjectColor(data["subject"] ?? ""),
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.1),
-                      blurRadius: 5,
-                    ),
-                  ],
                 ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      data["class"] ?? "",
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      data["subject"]!.substring(0, 1).toUpperCase() +
-                          data["subject"]!.substring(1),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 11),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      data["room"] ?? "",
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 
-  // --- Daily View (Detailed List) ---
+  void _showEntryDetails(Map<String, dynamic> entry) {
+    final entryType = entry['entry_type'] ?? 'class';
+    Color color;
+    
+    if (entryType == 'break') {
+      color = const Color(0xFFED8936);
+    } else if (entryType == 'lunch') {
+      color = const Color(0xFF48BB78);
+    } else {
+      color = const Color(0xFF667eea);
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            if (entryType != 'class')
+              Icon(
+                entryType == 'break' ? Icons.coffee_rounded : Icons.restaurant_rounded,
+                color: color,
+              ),
+            if (entryType != 'class') const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                entry['subject'] ?? 'No Subject',
+                style: TextStyle(color: color),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildDetailRow(Icons.access_time, '${_formatTimeSlot(entry['start_time'])} - ${_formatTimeSlot(entry['end_time'])}'),
+            const SizedBox(height: 12),
+            if (entry['class_obj'] != null)
+              _buildDetailRow(Icons.people, 'Class ${entry['class_obj']['name']} - ${entry['class_obj']['section']}'),
+            if (entry['class_obj'] != null) const SizedBox(height: 12),
+            if (entry['room'] != null && entry['room'].toString().isNotEmpty) ...[
+              _buildDetailRow(Icons.location_on, 'Room: ${entry['room']}'),
+              const SizedBox(height: 12),
+            ],
+            _buildDetailRow(Icons.calendar_today, _days[entry['day_of_week'] ?? 0]),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailRow(IconData icon, String text) {
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: const Color(0xFF667eea)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(fontSize: 14),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildDailyTimetable() {
     final today = DateFormat('EEEE').format(DateTime.now());
     final classes = dailyClasses;
@@ -777,7 +706,7 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 10.0),
             child: Text(
-              'Schedule for $today (${classes.length} classes)',
+              'Schedule for $today (${classes.length} entries)',
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -801,42 +730,49 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
               physics: const NeverScrollableScrollPhysics(),
               itemCount: classes.length,
               itemBuilder: (context, index) {
-                final data = classes[index];
-                final gradient = _subjectColor(data['subject']!);
+                final entry = classes[index];
+                final entryType = entry['entry_type'] ?? 'class';
+                Color color;
+                
+                if (entryType == 'break') {
+                  color = const Color(0xFFED8936);
+                } else if (entryType == 'lunch') {
+                  color = const Color(0xFF48BB78);
+                } else {
+                  color = const Color(0xFF667eea);
+                }
+
                 return Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  elevation: 2,
+                  margin: const EdgeInsets.only(bottom: 12),
                   child: ListTile(
-                    leading: Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        gradient: gradient,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        data['time']!.split(' ')[0],
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
+                    leading: CircleAvatar(
+                      backgroundColor: color.withOpacity(0.2),
+                      child: Icon(
+                        entryType == 'break' ? Icons.coffee_rounded :
+                        entryType == 'lunch' ? Icons.restaurant_rounded :
+                        Icons.book,
+                        color: color,
                       ),
                     ),
-                    title: Text(data['class']!),
-                    subtitle: Text(
-                      '${data['subject']!.substring(0, 1).toUpperCase() + data['subject']!.substring(1)} • ${data['room']}',
+                    title: Text(
+                      entry['subject'] ?? (entryType == 'break' ? 'Break' : 'Lunch'),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: color,
+                      ),
                     ),
-                    onTap: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Class Details: ${data['class']} at ${data['time']}',
-                          ),
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
-                    },
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${_formatTimeSlot(entry['start_time'])} - ${_formatTimeSlot(entry['end_time'])}'),
+                        if (entry['class_obj'] != null)
+                          Text('Class ${entry['class_obj']['name']} - ${entry['class_obj']['section']}'),
+                        if (entry['room'] != null && entry['room'].toString().isNotEmpty)
+                          Text('Room: ${entry['room']}'),
+                      ],
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _showEntryDetails(entry),
                   ),
                 );
               },
@@ -846,11 +782,9 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
     );
   }
 
-  // --- Monthly View (Placeholder Calendar) ---
-  Widget _buildMonthlyView() {
-    final month = DateFormat('MMMM yyyy').format(currentWeek);
-
+  Widget _buildLegend() {
     return Container(
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(15),
@@ -862,106 +796,33 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
           ),
         ],
       ),
-      padding: const EdgeInsets.all(20),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '$month Calendar Overview',
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF667eea),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Container(
-            height: 300,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              border: Border.all(color: const Color(0xFFE9ECEF)),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Text(
-              'Monthly Calendar Grid Placeholder',
-              style: TextStyle(color: Colors.grey, fontSize: 16),
-            ),
-          ),
-          const SizedBox(height: 10),
           const Text(
-            'Click on any date to view classes for that day.',
-            style: TextStyle(color: Color(0xFF666666)),
+            'Legend',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF333333),
+            ),
+          ),
+          const SizedBox(height: 15),
+          Wrap(
+            spacing: 20,
+            runSpacing: 10,
+            children: [
+              _legendItem(const Color(0xFF667eea), 'Class'),
+              _legendItem(const Color(0xFFED8936), 'Break'),
+              _legendItem(const Color(0xFF48BB78), 'Lunch'),
+            ],
           ),
         ],
       ),
     );
   }
 
-  // --- Subject Color Mapping
-  LinearGradient _subjectColor(String subject) {
-    switch (subject) {
-      case "mathematics":
-        return const LinearGradient(
-          colors: [Color(0xFF667eea), Color(0xFF764ba2)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        );
-      case "science":
-        return const LinearGradient(
-          colors: [Color(0xFFFF6B6B), Color(0xFFEE5A52)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        );
-      case "english":
-        return const LinearGradient(
-          colors: [Color(0xFFFFD93D), Color(0xFFFCC419)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        );
-      case "history":
-        return const LinearGradient(
-          colors: [Color(0xFF51CF66), Color(0xFF40C057)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        );
-      case "physics":
-        return const LinearGradient(
-          colors: [Color(0xFF845EF7), Color(0xFF7048E8)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        );
-      case "chemistry":
-        return const LinearGradient(
-          colors: [Color(0xFFFd7e14), Color(0xFFe8590c)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        );
-      default:
-        return const LinearGradient(
-          colors: [Colors.grey, Colors.black],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        );
-    }
-  }
-
-  // --- Legend Section
-  Widget _buildLegend() {
-    return Wrap(
-      spacing: 20,
-      runSpacing: 10,
-      alignment: WrapAlignment.center,
-      children: [
-        _legendItem("Mathematics", _subjectColor("mathematics")),
-        _legendItem("Science", _subjectColor("science")),
-        _legendItem("English", _subjectColor("english")),
-        _legendItem("History", _subjectColor("history")),
-        _legendItem("Physics", _subjectColor("physics")),
-        _legendItem("Chemistry", _subjectColor("chemistry")),
-      ],
-    );
-  }
-
-  Widget _legendItem(String title, LinearGradient color) {
+  Widget _legendItem(Color color, String label) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -969,14 +830,17 @@ class _TeacherTimetableScreenState extends State<TeacherTimetableScreen> {
           width: 20,
           height: 20,
           decoration: BoxDecoration(
-            gradient: color,
+            color: color.withOpacity(0.2),
+            border: Border.all(color: color, width: 2),
             borderRadius: BorderRadius.circular(4),
           ),
         ),
         const SizedBox(width: 8),
-        Text(title, style: const TextStyle(fontSize: 14)),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 14, color: Color(0xFF666666)),
+        ),
       ],
     );
   }
 }
-

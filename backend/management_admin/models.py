@@ -217,12 +217,14 @@ class Teacher(models.Model):
     
     # Class teacher assignment fields
     class_teacher_class = models.CharField(max_length=50, null=True, blank=True, help_text='Class name for class teacher assignment (e.g., Grade 9, 10)')
-    class_teacher_grade = models.CharField(max_length=10, null=True, blank=True, help_text='Grade level for class teacher assignment (e.g., A, B, C, D)')
+    class_teacher_section = models.CharField(max_length=10, null=True, blank=True, help_text='Section for class teacher assignment (e.g., A, B, C, D)')
     subject_specialization = models.TextField(null=True, blank=True, help_text='Subject specialization details')
     emergency_contact = models.CharField(max_length=20, null=True, blank=True, help_text='Emergency contact number')
     emergency_contact_relation = models.CharField(max_length=50, null=True, blank=True, help_text='Relation with emergency contact')
     salary = models.CharField(max_length=50, null=True, blank=True, help_text='Salary information')
     experience = models.CharField(max_length=50, null=True, blank=True, help_text='Years of experience')
+    marital_status = models.CharField(max_length=20, null=True, blank=True, help_text='Marital status')
+    permanent_address = models.TextField(null=True, blank=True, help_text='Permanent address')
     
     profile_photo = models.CharField(
         max_length=100,
@@ -328,7 +330,7 @@ class Student(models.Model):
     date_of_birth = models.DateField(default=date(2000, 1, 1))
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES, default="Male")
     applying_class = models.CharField(max_length=50, default="")
-    grade = models.CharField(max_length=50, null=True, blank=True, help_text="Grade/Level of the student")
+    section = models.CharField(max_length=50, null=True, blank=True, help_text="Section of the student")
     address = models.TextField(default="Address not provided")
     category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default="General")
     
@@ -433,7 +435,7 @@ class NewAdmission(models.Model):
     date_of_birth = models.DateField()
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES)
     applying_class = models.CharField(max_length=50)
-    grade = models.CharField(max_length=1, choices=GRADE_CHOICES, null=True, blank=True, help_text="Grade of the student (A, B, C, or D)")
+    section = models.CharField(max_length=1, choices=GRADE_CHOICES, null=True, blank=True, help_text="Section of the student (A, B, C, or D)")
     address = models.TextField(default="Address not provided")
     category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default='General')
     
@@ -587,7 +589,7 @@ class NewAdmission(models.Model):
             if existing_student:
                 # Student already exists, update it with latest admission data
                 for field in ['student_name', 'parent_name', 'date_of_birth', 'gender', 
-                             'applying_class', 'grade', 'address', 'category',
+                             'applying_class', 'section', 'address', 'category',
                              'parent_phone', 'emergency_contact', 'medical_information',
                              'blood_group', 'previous_school', 'remarks']:
                     if hasattr(self, field):
@@ -674,7 +676,7 @@ class NewAdmission(models.Model):
             'date_of_birth': self.date_of_birth,
             'gender': self.gender,
             'applying_class': self.applying_class,
-            'grade': self.grade if hasattr(self, 'grade') else None,
+            'section': self.section if hasattr(self, 'section') else None,
             'address': self.address or "Address not provided",
             'category': self.category or "General",
             'admission_number': admission_number,
@@ -784,6 +786,7 @@ class Examination_management(models.Model):
     Exam_Description = models.TextField(blank=True)
     Exam_Location = models.CharField(max_length=255)
     Exam_Status = models.CharField(max_length=255)
+    Exam_Section = models.CharField(max_length=10, blank=True, default='ALL', help_text="Section: A, B, C, D, or ALL")
     school_id = models.CharField(max_length=100, db_index=True, null=True, blank=True, editable=False, help_text='School ID for filtering (read-only, fetched from schools table)')
     school_name = models.CharField(max_length=255, null=True, blank=True, editable=False, help_text='School name (read-only, auto-populated from schools table)')
     Exam_Created_At = models.DateTimeField(auto_now_add=True)
@@ -848,7 +851,7 @@ class Fee(models.Model):
     student_name = models.CharField(max_length=255, blank=True, help_text='Student name (auto-populated from student)')
     applying_class = models.CharField(max_length=50, blank=True, help_text='Student class (auto-populated from student)')
     fee_type = models.CharField(max_length=50, choices=FEE_TYPE_CHOICES, default='tuition')
-    grade = models.CharField(max_length=50, help_text='Grade of the student (A, B, C, D)')
+    section = models.CharField(max_length=50, help_text='Section of the student (A, B, C, D)')
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, help_text='Total amount of the fee')
     frequency = models.CharField(max_length=20, choices=FREQUENCY_CHOICES, default='monthly')
     due_date = models.DateField()
@@ -872,9 +875,9 @@ class Fee(models.Model):
                 self.student_name = self.student.student_name or ''
             if not self.applying_class:
                 self.applying_class = self.student.applying_class or ''
-            # Auto-populate grade from student if not set
-            if not self.grade and hasattr(self.student, 'grade') and self.student.grade:
-                self.grade = self.student.grade
+            # Auto-populate section from student if not set
+            if not self.section and hasattr(self.student, 'section') and self.student.section:
+                self.section = self.student.section
             # Auto-populate school_id and school_name from student's school
             if self.student.school:
                 if not self.school_id or self.school_id != self.student.school.school_id:
@@ -1038,8 +1041,7 @@ class BusStopStudent(models.Model):
     student_id_string = models.CharField(max_length=100, blank=True, help_text='Student ID as string (cached from student table)')
     student_name = models.CharField(max_length=255, blank=True, help_text='Student name (cached from student table)')
     student_class = models.CharField(max_length=50, blank=True, help_text='Student class (cached from student table)')
-    student_grade = models.CharField(max_length=50, blank=True, help_text='Student grade (cached from student table)')
-    student_section = models.CharField(max_length=50, blank=True, default='', help_text='Student section (cached from student table)')
+    student_section = models.CharField(max_length=50, blank=True, help_text='Student section (cached from student table)')
     pickup_time = models.TimeField(null=True, blank=True, help_text='Pickup time for this student at this stop')
     dropoff_time = models.TimeField(null=True, blank=True, help_text='Dropoff time for this student at this stop')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -1054,10 +1056,8 @@ class BusStopStudent(models.Model):
                 self.student_name = self.student.student_name or ''
             if not self.student_class:
                 self.student_class = self.student.applying_class or ''
-            if not self.student_grade:
-                self.student_grade = self.student.grade or ''
             if not self.student_section:
-                self.student_section = getattr(self.student, 'section', '') or ''
+                self.student_section = self.student.section or ''
             
             # Get school_id and school_name from student's school
             if self.student.school:
@@ -1079,7 +1079,8 @@ class BusStopStudent(models.Model):
                 if not self.pickup_time:
                     self.pickup_time = self.bus_stop.stop_time
                 
-                # Check if there's a corresponding afternoon stop
+                # Also check if there's a corresponding afternoon stop with same stop_name
+                # and update its dropoff_time if this student is assigned there
                 try:
                     corresponding_afternoon_stop = BusStop.objects.filter(
                         bus=self.bus_stop.bus,
@@ -1098,10 +1099,11 @@ class BusStopStudent(models.Model):
                             student=self.student
                         ).first()
                         
-                        if afternoon_assignment and afternoon_assignment.pickup_time != self.bus_stop.stop_time:
-                            afternoon_assignment.pickup_time = self.bus_stop.stop_time
-                            afternoon_assignment.save(update_fields=['pickup_time', 'updated_at'])
+                        if afternoon_assignment:
+                            afternoon_assignment.dropoff_time = self.bus_stop.stop_time
+                            afternoon_assignment.save(update_fields=['dropoff_time', 'updated_at'])
                 except Exception:
+                    # Silently fail if there's any issue finding/updating afternoon stop
                     pass
                     
             elif self.bus_stop.route_type == 'afternoon':
@@ -1109,7 +1111,8 @@ class BusStopStudent(models.Model):
                 if not self.dropoff_time:
                     self.dropoff_time = self.bus_stop.stop_time
                 
-                # Check if there's a corresponding morning stop
+                # Also check if there's a corresponding morning stop with same stop_name
+                # and update its pickup_time if this student is assigned there
                 try:
                     corresponding_morning_stop = BusStop.objects.filter(
                         bus=self.bus_stop.bus,
@@ -1128,10 +1131,11 @@ class BusStopStudent(models.Model):
                             student=self.student
                         ).first()
                         
-                        if morning_assignment and morning_assignment.dropoff_time != self.bus_stop.stop_time:
-                            morning_assignment.dropoff_time = self.bus_stop.stop_time
-                            morning_assignment.save(update_fields=['dropoff_time', 'updated_at'])
+                        if morning_assignment:
+                            morning_assignment.pickup_time = self.bus_stop.stop_time
+                            morning_assignment.save(update_fields=['pickup_time', 'updated_at'])
                 except Exception:
+                    # Silently fail if there's any issue finding/updating morning stop
                     pass
         
         super().save(*args, **kwargs)
@@ -1188,8 +1192,16 @@ class Event(models.Model):
         default='Other',
         help_text='Event category'
     )
-    date = models.DateField(help_text='Event date')
-    time = models.CharField(max_length=100, blank=True, help_text='Event time (e.g., 09:00 AM - 12:00 PM)')
+    start_datetime = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text='Event start date and time'
+    )
+    end_datetime = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text='Event end date and time'
+    )
     location = models.CharField(max_length=255, blank=True, help_text='Event location')
     organizer = models.CharField(max_length=255, blank=True, help_text='Event organizer')
     participants = models.IntegerField(
@@ -1208,13 +1220,48 @@ class Event(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     
     def __str__(self):
-        return f"{self.name} - {self.date}"
+        return f"{self.name}"
+    
+    @property
+    def computed_status(self):
+        """Automatically compute event status based on current time and datetime fields"""
+        from django.utils import timezone
+        now = timezone.now()
+        
+        # If no datetime fields are set, return the manual status
+        if not self.start_datetime and not self.end_datetime:
+            return self.status
+        
+        # If only start_datetime is set
+        if self.start_datetime and not self.end_datetime:
+            if now < self.start_datetime:
+                return 'Upcoming'
+            else:
+                return 'Ongoing'
+        
+        # If only end_datetime is set
+        if not self.start_datetime and self.end_datetime:
+            if now < self.end_datetime:
+                return 'Upcoming'
+            else:
+                return 'Completed'
+        
+        # If both are set
+        if self.start_datetime and self.end_datetime:
+            if now < self.start_datetime:
+                return 'Upcoming'
+            elif self.start_datetime <= now < self.end_datetime:
+                return 'Ongoing'
+            else:
+                return 'Completed'
+        
+        return self.status
     
     class Meta:
         db_table = 'events'
         verbose_name = 'Event'
         verbose_name_plural = 'Events'
-        ordering = ['-date', '-created_at']
+        ordering = ['-start_datetime', '-created_at']
 
 
 class Award(models.Model):
@@ -1442,6 +1489,7 @@ class Gallery(models.Model):
         help_text='School name'
     )
     
+    photo_id = models.CharField(max_length=100, blank=True, help_text='Gallery Photo ID (e.g., PID-123)')
     title = models.CharField(max_length=255, help_text='Gallery title')
     category = models.CharField(
         max_length=50, 
@@ -1476,9 +1524,12 @@ class GalleryImage(models.Model):
         related_name='images',
         help_text='Parent gallery'
     )
-    image = models.CharField(
-        max_length=255,
-        help_text='Image URL or path'
+    image = models.FileField(
+        upload_to='gallery_photos/',
+        validators=[
+            FileExtensionValidator(allowed_extensions=['jpg', 'jpeg', 'png', 'gif'])
+        ],
+        help_text='Gallery image (jpg/jpeg/png/gif only)'
     )
     alt_text = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

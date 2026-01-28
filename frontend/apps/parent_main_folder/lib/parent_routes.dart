@@ -15,4 +15,3 @@ class ParentRoutes {
   static const String test = '/test';
 }
 
-

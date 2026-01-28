@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'dart:io';
 import 'services/api_service.dart' as api;
+import 'package:core/api/api_service.dart' as core_api;
+import 'package:core/api/auth_service.dart';
+import 'package:main_login/main.dart' as main_login;
+// image_picker removed for emulator/demo builds. Image picking is simulated.
 
 void main() {
   runApp(const TeacherProfileApp());
@@ -16,28 +21,55 @@ class TeacherProfileApp extends StatelessWidget {
       title: 'Teacher Profile',
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF5F5FA), // Light grey background
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF6B4CF6)),
-        fontFamily: 'Poppins', // Assuming font is available, else uses default
+        scaffoldBackgroundColor: const Color(0xFFF8F9FE), // Soft blue-grey background
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF6A1B9A)),
+        // === BOLDNESS/SHARPNESS INCREASED HERE ===
         textTheme: const TextTheme(
-          displaySmall: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
-          headlineSmall: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
-          ),
-          titleMedium: TextStyle(
+          bodyLarge: TextStyle(
             fontSize: 16,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
             color: Colors.black87,
           ),
           bodyMedium: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+          ),
+          bodySmall: TextStyle(
             fontSize: 14,
+            fontWeight: FontWeight.w500,
             color: Colors.black54,
+          ),
+          titleMedium: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: Colors.black,
+          ),
+          headlineSmall: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w900,
+            color: Colors.black,
+          ),
+        ),
+        // ==========================================
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.grey.shade100,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(6),
+            borderSide: const BorderSide(color: Colors.black, width: 1),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 14,
           ),
         ),
       ),
@@ -46,6 +78,9 @@ class TeacherProfileApp extends StatelessWidget {
   }
 }
 
+// ============================================================================
+// MAIN PAGE
+// ============================================================================
 class TeacherProfilePage extends StatefulWidget {
   const TeacherProfilePage({super.key});
 
@@ -54,8 +89,18 @@ class TeacherProfilePage extends StatefulWidget {
 }
 
 class _TeacherProfilePageState extends State<TeacherProfilePage> {
-  // ====================== DATA VARIABLES ==========================
+
+
+  // ====================== METADATA VARIABLES ==========================
+  // NOTE: These are made mutable for demonstration, but should typically remain read-only in a production environment.
   late String teacherId;
+  late String schoolId;
+  late String userId;
+  late String createdBy;
+  late String createdAt;
+  late String updatedAt;
+
+  // Personal Info
   late String employeeNo;
   late String firstName;
   late String middleName;
@@ -74,8 +119,8 @@ class _TeacherProfilePageState extends State<TeacherProfilePage> {
   late String addressState;
   late String addressCountry;
   late String postalCode;
-  
-  String? profilePhotoUrl;
+  late String profilePhotoId;
+  String? profilePhotoUrl; // Added for remote image
   File? _profileImage;
 
   // Professional
@@ -101,73 +146,27 @@ class _TeacherProfilePageState extends State<TeacherProfilePage> {
   // Other
   late String notes;
   late bool isActive;
-  late String userId;
 
   // Notifications
   late bool assignmentsEnabled;
   late bool examsEnabled;
   late bool parentMessagesEnabled;
   late bool attendanceAlertsEnabled;
+  late bool gradeUpdatesEnabled;
+  
+  // Password Change State
+  String _currentPassword = '';
+  String _newPassword = '';
+  String _confirmPassword = '';
+  bool _obscureCurrent = true;
+  bool _obscureNew = true;
+  bool _obscureConfirm = true;
+
+  final TextEditingController _subjectController = TextEditingController();
+  // image_picker plugin removed in demo; simulate pick behavior instead
 
   bool _isLoading = true;
   String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _initializeDefaults();
-    _loadTeacherData();
-  }
-
-  void _initializeDefaults() {
-    // Set safe defaults to avoid late initialization errors before API load
-    teacherId = '';
-    employeeNo = '';
-    firstName = '';
-    middleName = '';
-    lastName = '';
-    profileName = 'Loading...';
-    email = '';
-    mobile = '';
-    dateOfBirth = '';
-    gender = '';
-    religion = '';
-    subCaste = '';
-    bloodGroup = '';
-    nationality = '';
-    addressFull = '';
-    addressCity = '';
-    addressState = '';
-    addressCountry = '';
-    postalCode = '';
-    
-    qualification = '';
-    subjectsSpecialization = [];
-    department = '';
-    departmentId = '';
-    designation = '';
-    joiningDate = '';
-    employmentStatus = '';
-    isClassTeacher = false;
-    classTeacherOfSectionId = '';
-    primaryRoomId = '';
-    availableFrom = '';
-    availableTo = '';
-    workDays = [];
-
-    emergencyContactName = '';
-    emergencyContactRelation = '';
-    emergencyContactPhone = '';
-
-    notes = '';
-    isActive = true;
-    userId = '';
-
-    assignmentsEnabled = true;
-    examsEnabled = true;
-    parentMessagesEnabled = false;
-    attendanceAlertsEnabled = true;
-  }
 
   Future<void> _loadTeacherData() async {
     setState(() {
@@ -179,17 +178,23 @@ class _TeacherProfilePageState extends State<TeacherProfilePage> {
       final teacherData = await api.ApiService.fetchTeacherProfile();
       if (teacherData != null) {
         _populateDataFromApi(teacherData);
-      } else {
-        _error = 'No teacher data found';
-      }
-    } catch (e) {
-      _error = 'Failed to load teacher data: $e';
-    } finally {
-      if (mounted) {
         setState(() {
           _isLoading = false;
         });
+        return;
       }
+      
+      setState(() {
+        _error = 'No teacher data found';
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = 'Failed to load teacher data: $e';
+        _isLoading = false;
+      });
+      // Fallback to default data if API fails
+      _initializeData();
     }
   }
 
@@ -213,46 +218,126 @@ class _TeacherProfilePageState extends State<TeacherProfilePage> {
     departmentId = data['department']?.toString() ?? '';
     primaryRoomId = data['primary_room_id'] ?? '';
     classTeacherOfSectionId = data['class_teacher_section_id'] ?? '';
-    emergencyContactPhone = data['emergency_contact'] ?? '';
-    isActive = data['is_active'] ?? true;
-    userId = data['user']?['user_id']?.toString() ?? '';
-
-    // Photo
-    profilePhotoUrl = null;
-    if (data['profile_photo_url'] != null && data['profile_photo_url'].toString().isNotEmpty) {
-      profilePhotoUrl = data['profile_photo_url'] as String;
-    } else if (data['profile_photo'] != null) {
-       if (data['profile_photo'] is String) {
-         profilePhotoUrl = data['profile_photo'];
-       } else if (data['profile_photo'] is Map) {
-         profilePhotoUrl = data['profile_photo']['file_url'];
-       }
+      if (data['profile_photo'] is Map) {
+        final photo = data['profile_photo'] as Map<String, dynamic>;
+        profilePhotoUrl = photo['file_url'] as String?;
+      } else if (data['profile_photo'] is String && (data['profile_photo'] as String).isNotEmpty) {
+        profilePhotoUrl = data['profile_photo'] as String;
+      }
     }
-
-    // Specialization
+    
     final specialization = data['subject_specialization'] ?? '';
     if (specialization is String && specialization.isNotEmpty) {
       subjectsSpecialization = specialization.split(',').map((s) => s.trim()).toList();
     } else {
       subjectsSpecialization = [];
     }
-
-    // Work days (dummy/default for now as not in main API response usually)
-    workDays = [1, 2, 3, 4, 5]; 
-    availableFrom = '09:00 AM';
-    availableTo = '05:00 PM';
     
-    // Derived
+    // Set defaults for missing fields
+    middleName = '';
+    religion = '';
+    subCaste = '';
+    addressCity = '';
+    addressState = '';
+    addressCountry = '';
+    postalCode = '';
+    profilePhotoId = '';
+    schoolId = '';
+    userId = data['user']?['user_id']?.toString() ?? '';
+    createdBy = '';
+    createdAt = data['created_at'] ?? '';
+    updatedAt = data['updated_at'] ?? '';
+    employmentStatus = isActive ? 'active' : 'inactive';
     isClassTeacher = classTeacherOfSectionId.isNotEmpty;
-    employmentStatus = isActive ? 'Active' : 'Inactive';
+    availableFrom = '09:00';
+    availableTo = '16:00';
+    workDays = [1, 2, 3, 4, 5];
+    notes = '';
+    assignmentsEnabled = true;
+    examsEnabled = true;
+    parentMessagesEnabled = false;
+    attendanceAlertsEnabled = true;
+    gradeUpdatesEnabled = false;
+  }
+
+  void _initializeData() {
+    teacherId = 'TID-0001';
+    schoolId = 'SCH-01';
+    userId = 'UID-100';
+    createdBy = 'ADM-001';
+    createdAt = '2024-01-01T12:00:00Z';
+    updatedAt = '2024-06-10T15:30:00Z';
+
+    employeeNo = 'TCH001';
+    firstName = 'John';
+    middleName = 'A.';
+    lastName = 'Smith';
+    profileName = 'John A. Smith';
+    email = 'john.smith@school.edu';
+    mobile = '+1 (555) 123-4567';
+    dateOfBirth = '1985-03-15';
+    gender = 'Male';
+    religion = 'None';
+    subCaste = '';
+    bloodGroup = 'O+';
+    nationality = 'American';
+    addressFull = '123 Education Street, Learning City';
+    addressCity = 'Learning City';
+    addressState = 'LC State';
+    addressCountry = 'United States';
+    postalCode = '12345';
+    profilePhotoId = 'PPH-5555';
+    profilePhotoUrl = null;
+
+    qualification = 'M.Ed Mathematics';
+    subjectsSpecialization = ['Advanced Mathematics', 'Calculus'];
+    department = 'Mathematics';
+    departmentId = 'DEPT-MATH';
+    designation = 'Teacher';
+    joiningDate = '2016-06-01';
+    employmentStatus = 'active';
+    isClassTeacher = false;
+    classTeacherOfSectionId = 'SEC-4A';
+    primaryRoomId = 'RM-222';
+    availableFrom = '09:00';
+    availableTo = '16:00';
+    workDays = [1, 2, 3, 4, 5];
+
+    emergencyContactName = 'Jane Smith';
+    emergencyContactRelation = 'Spouse';
+    emergencyContactPhone = '+1 (555) 987-6543';
+
+    notes = '';
+    isActive = true;
+
+    assignmentsEnabled = true;
+    examsEnabled = true;
+    parentMessagesEnabled = false;
+    attendanceAlertsEnabled = true;
+    gradeUpdatesEnabled = false;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeData(); // Set defaults first
+    _loadTeacherData(); // Then load from API
+  }
+
+  @override
+  void dispose() {
+    _subjectController.dispose();
+    super.dispose();
   }
 
   Future<void> _pickImage() async {
+    // In emulator/demo builds we don't use the native image picker plugin.
+    // Show a dialog to simulate image selection.
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Update Profile Photo'),
-        content: const Text('This would open the image picker in a real device.'),
+        title: const Text('Simulate Image Pick'),
+        content: const Text('Select a sample profile image (simulated).'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -260,34 +345,73 @@ class _TeacherProfilePageState extends State<TeacherProfilePage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Simulate Selection'),
+            child: const Text('Use Sample'),
           ),
         ],
       ),
     );
     if (confirmed == true) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Simulated image selection')),
-      );
+      setState(() {
+        _profileImage = null; // keep null but indicate selection via snackbar
+      });
+      _show('Sample image selected (simulated).');
+    } else {
+      _show('No image selected.');
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    final isMobile = width < 700;
+
     if (_isLoading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      return Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          toolbarHeight: 60,
+          flexibleSpace: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF8B47E6), Color(0xFFC764A9)],
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+              ),
+            ),
+          ),
+          title: const Text(
+            'Teacher Profile',
+            style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+          ),
+        ),
+        body: const Center(child: CircularProgressIndicator()),
       );
     }
 
     if (_error != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Error')),
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          toolbarHeight: 60,
+          flexibleSpace: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF8B47E6), Color(0xFFC764A9)],
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+              ),
+            ),
+          ),
+          title: const Text(
+            'Teacher Profile',
+            style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+          ),
+        ),
         body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(_error!),
+              Text(_error ?? 'Error loading profile'),
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: _loadTeacherData,
@@ -300,322 +424,503 @@ class _TeacherProfilePageState extends State<TeacherProfilePage> {
     }
 
     return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          // -------------------- APP BAR WITH HEADER --------------------
-          SliverAppBar(
-            expandedHeight: 280.0,
-            floating: false,
-            pinned: true,
-            backgroundColor: const Color(0xFF6B4CF6),
-            flexibleSpace: FlexibleSpaceBar(
-              background: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFF6B4CF6), Color(0xFF8B47E6)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-                child: SafeArea(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const SizedBox(height: 20),
-                      Stack(
-                        children: [
-                          Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 3),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withOpacity(0.2),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 5),
-                                ),
-                              ],
-                            ),
-                            child: CircleAvatar(
-                              radius: 55,
-                              backgroundColor: Colors.white.withOpacity(0.9),
-                              backgroundImage: _profileImage != null
-                                  ? FileImage(_profileImage!)
-                                  : (profilePhotoUrl != null
-                                      ? NetworkImage(profilePhotoUrl!) as ImageProvider
-                                      : null),
-                              child: (_profileImage == null && profilePhotoUrl == null)
-                                  ? const Icon(Icons.person, size: 60, color: Color(0xFF6B4CF6))
-                                  : null,
-                            ),
-                          ),
-                          Positioned(
-                            bottom: 0,
-                            right: 0,
-                            child: GestureDetector(
-                              onTap: _pickImage,
-                              child: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: const BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black26,
-                                      blurRadius: 4,
-                                    ),
-                                  ],
-                                ),
-                                child: const Icon(Icons.camera_alt,
-                                    size: 20, color: Color(0xFF6B4CF6)),
-                              ),
-                            ),
+      backgroundColor: const Color(0xFFF8F9FE),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        toolbarHeight: 60,
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF8B47E6), Color(0xFFC764A9)],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
+          ),
+        ),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: const Text(
+          'Teacher Profile',
+          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+        ),
+        elevation: 0,
+      ),
+      body: Container(
+        color: const Color(0xFFF0F2F5),
+        child: Stack(
+          children: [
+            SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Column(
+                children: [
+                  // -------------------- COLORFUL HERO HEADER --------------------
+                  _buildColorfulHeroHeader(),
+                  
+                  const SizedBox(height: 32),
+  
+                  // -------------------- UNIFIED CONTENT SECTION --------------------
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(30),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF6366F1).withOpacity(0.08),
+                            blurRadius: 30,
+                            offset: const Offset(0, 15),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        profileName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(30),
+                        child: Column(
+                          children: [
+                            _buildSectionWrapper(
+                              icon: Icons.person_rounded,
+                              title: 'Personal Info',
+                              color: const Color(0xFFEEF2FF),
+                              accentColor: const Color(0xFF6366F1),
+                              child: _buildPersonalSection(isMobile),
+                            ),
+                            const Divider(height: 1, color: Color(0xFFF1F4F9)),
+                            _buildSectionWrapper(
+                              icon: Icons.school_rounded,
+                              title: 'Professional',
+                              color: const Color(0xFFF5F3FF),
+                              accentColor: const Color(0xFF8B5CF6),
+                              child: _buildProfessionalSection(isMobile),
+                            ),
+                            const Divider(height: 1, color: Color(0xFFF1F4F9)),
+                            _buildSectionWrapper(
+                              icon: Icons.notifications_active_rounded,
+                              title: 'Alerts & Tips',
+                              color: const Color(0xFFFFF1F2),
+                              accentColor: const Color(0xFFF43F5E),
+                              child: _buildNotificationsTab(),
+                            ),
+                            const Divider(height: 1, color: Color(0xFFF1F4F9)),
+                            _buildSectionWrapper(
+                              icon: Icons.admin_panel_settings_rounded,
+                              title: 'Security',
+                              color: const Color(0xFFECFDF5),
+                              accentColor: const Color(0xFF10B981),
+                              child: _buildSecurityTab(),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          '$designation • $department',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-            ),
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.edit, color: Colors.white),
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Edit feature coming soon')),
-                  );
-                },
-              ),
-            ],
-          ),
-
-          // -------------------- CONTENT SECTIONS --------------------
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                children: [
-                  _buildQuickStats(),
-                  const SizedBox(height: 24),
-                  _buildSection(
-                    title: 'Personal Information',
-                    icon: Icons.person_outline,
-                    children: [
-                      _buildInfoRow('Employee ID', employeeNo),
-                      _buildInfoRow('Date of Birth', dateOfBirth.isNotEmpty ? dateOfBirth : 'N/A'),
-                      _buildInfoRow('Gender', gender.isNotEmpty ? gender : 'N/A'),
-                      _buildInfoRow('Blood Group', bloodGroup.isNotEmpty ? bloodGroup : 'N/A'),
-                      _buildInfoRow('Nationality', nationality.isNotEmpty ? nationality : 'N/A'),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  _buildSection(
-                    title: 'Contact Details',
-                    icon: Icons.contact_phone_outlined,
-                    children: [
-                      _buildInfoRow('Email', email, icon: Icons.email_outlined),
-                      _buildInfoRow('Mobile', mobile, icon: Icons.phone_outlined),
-                      const Divider(height: 24),
-                      _buildInfoRow('Address', addressFull.isNotEmpty ? addressFull : 'N/A', icon: Icons.location_on_outlined),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  _buildSection(
-                    title: 'Professional Details',
-                    icon: Icons.work_outline,
-                    children: [
-                      _buildInfoRow('Qualification', qualification.isNotEmpty ? qualification : 'N/A'),
-                      _buildInfoRow('Joining Date', joiningDate.isNotEmpty ? joiningDate : 'N/A'),
-                      _buildInfoRow('Primary Room', primaryRoomId.isNotEmpty ? primaryRoomId : 'N/A'),
-                      if (subjectsSpecialization.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Specializations',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black54,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: subjectsSpecialization
-                              .map((s) => Chip(
-                                    label: Text(s),
-                                    backgroundColor: const Color(0xFFF0EBFF),
-                                    labelStyle: const TextStyle(
-                                      color: Color(0xFF6B4CF6),
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                    side: BorderSide.none,
-                                  ))
-                              .toList(),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  _buildSection(
-                    title: 'Emergency Contact',
-                    icon: Icons.emergency_outlined,
-                    children: [
-                      _buildInfoRow('Phone', emergencyContactPhone.isNotEmpty ? emergencyContactPhone : 'N/A', icon: Icons.phone_callback),
-                      // Add more fields if available in API
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  _buildSection(
-                    title: 'System Settings',
-                    icon: Icons.settings_outlined,
-                    children: [
-                      _buildSwitchRow(
-                        'Assignment Alerts',
-                        assignmentsEnabled,
-                        (v) => setState(() => assignmentsEnabled = v),
-                      ),
-                      _buildSwitchRow(
-                        'Exam Reminders',
-                        examsEnabled,
-                        (v) => setState(() => examsEnabled = v),
-                      ),
-                      _buildSwitchRow(
-                        'Attendance Alerts',
-                        attendanceAlertsEnabled,
-                        (v) => setState(() => attendanceAlertsEnabled = v),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 40),
+                  
+                  const SizedBox(height: 100),
                 ],
               ),
             ),
-          ),
-        ],
+  
+            Positioned(
+              bottom: 24,
+              left: 20,
+              right: 20,
+              child: _buildFloatingAction(),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildQuickStats() {
-    return Row(
+  // _buildNavItem removed as sidebar is gone
+
+  // Sections are now built directly within the scroll view
+
+  // ============================================================================
+  // PERSONAL TAB — ALL FIELDS EDITABLE
+  // ============================================================================
+  Widget _buildPersonalSection(bool isMobile) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: _buildStatCard(
-            label: 'Status',
-            value: employmentStatus,
-            color: isActive ? Colors.green : Colors.red,
-            icon: isActive ? Icons.check_circle_outline : Icons.cancel_outlined,
+        _row(isMobile, [
+          _input('First Name', firstName, (v) => firstName = v),
+          _input('Middle Name', middleName, (v) => middleName = v),
+          _input('Last Name', lastName, (v) => lastName = v),
+          _input('Employee Number', employeeNo, (v) => employeeNo = v),
+        ]),
+        _row(isMobile, [
+          _input('Date of Birth (YYYY-MM-DD)', dateOfBirth, (v) => dateOfBirth = v),
+          _input('Gender', gender, (v) => gender = v),
+          _input('Blood Group', bloodGroup, (v) => bloodGroup = v),
+          _input('Nationality', nationality, (v) => nationality = v),
+        ]),
+        const SizedBox(height: 20),
+        const Text('Contact & Location', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 10),
+        _row(isMobile, [
+          _input('Email', email, (v) => email = v),
+          _input('Mobile', mobile, (v) => mobile = v),
+        ]),
+        _row(isMobile, [
+          _input('City', addressCity, (v) => addressCity = v),
+          _input('State', addressState, (v) => addressState = v),
+          _input('Country', addressCountry, (v) => addressCountry = v),
+          _input('Postal Code', postalCode, (v) => postalCode = v),
+        ]),
+        _inputArea('Full Address', addressFull, (v) => addressFull = v),
+
+        // Added from gudisa: Religious/Caste Details
+        const SizedBox(height: 20),
+        const Text('Religious/Caste Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 10),
+        _row(isMobile, [
+          _input('Religion', religion, (v) => religion = v),
+          _input('Sub Caste', subCaste, (v) => subCaste = v),
+        ]),
+
+        const SizedBox(height: 20),
+        // Security check applied to the save button
+        if (core_api.ApiService().userRole != 'financial')
+          _saveButton(() => _show('Personal Info Saved!')),
+      ],
+    );
+  }
+
+  // ============================================================================
+  // PROFESSIONAL TAB — ALL FIELDS EDITABLE
+  // ============================================================================
+  Widget _buildProfessionalSection(bool isMobile) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _row(isMobile, [
+          _input('Department', department, (v) => department = v),
+          _input('Designation', designation, (v) => designation = v),
+          _input('Qualification', qualification, (v) => qualification = v),
+         _input('Joining Date (YYYY-MM-DD)', joiningDate, (v) => joiningDate = v),
+        ]),
+        const SizedBox(height: 20),
+        const Text('System Assignment', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 10),
+        _row(isMobile, [
+          _input('Primary Room ID', primaryRoomId, (v) => primaryRoomId = v),
+          _input('Class Teacher Section ID', classTeacherOfSectionId, (v) => classTeacherOfSectionId = v),
+          _input('Department ID', departmentId, (v) => departmentId = v),
+          _input('Employment Status', employmentStatus, (v) => employmentStatus = v),
+        ]),
+        // Added System IDs from gudisa
+        const SizedBox(height: 10),
+        _row(isMobile, [
+           _input('Teacher ID', teacherId, (v) => teacherId = v),
+           _input('User ID', userId, (v) => userId = v),
+           _input('Account Active (True/False)', isActive.toString(), (v) => isActive = (v.toLowerCase() == 'true')),
+        ]),
+
+        const SizedBox(height: 20),
+        const Text('Subjects Specialization', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (int i = 0; i < subjectsSpecialization.length; i++)
+              Chip(
+                label: Text(subjectsSpecialization[i], style: const TextStyle(fontWeight: FontWeight.w700)),
+                onDeleted: () => setState(() => subjectsSpecialization.removeAt(i)),
+              ),
+          ],
+        ),
+        TextField(
+          controller: _subjectController,
+          decoration: const InputDecoration(hintText: 'Add subject'),
+          onSubmitted: (v) {
+            if (v.trim().isNotEmpty) {
+              setState(() => subjectsSpecialization.add(v.trim()));
+              _subjectController.clear();
+            }
+          },
+        ),
+        const SizedBox(height: 20),
+        const Text('Work Schedule & Emergency', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 10),
+        _row(isMobile, [
+          _input('Available From', availableFrom, (v) => availableFrom = v),
+          _input('Available To', availableTo, (v) => availableTo = v),
+          // Used gudisa's more descriptive label
+          _input('Active Work Days (List:Monday...Saturday)', workDays.join(', '), (v) {
+            try { workDays = v.split(',').map((s) => int.parse(s.trim())).toList(); } catch (_) {}
+          }),
+          _input('Is Class Teacher (Yes/No)', isClassTeacher ? 'Yes' : 'No', (v) => isClassTeacher = (v.toLowerCase() == 'yes')),
+        ]),
+        _row(isMobile, [
+          _input('Emergency Contact', emergencyContactName, (v) => emergencyContactName = v),
+          _input('Relation', emergencyContactRelation, (v) => emergencyContactRelation = v),
+          _input('Phone', emergencyContactPhone, (v) => emergencyContactPhone = v),
+        ]),
+        const SizedBox(height: 20),
+        _inputArea('Notes', notes, (v) => notes = v),
+        const SizedBox(height: 10),
+        
+        // Security check applied to the save button
+        if (core_api.ApiService().userRole != 'financial')
+          _saveButton(() => _show('Professional Details Saved!')),
+      ],
+    );
+  }
+
+  // ============================================================================
+  // NOTIFICATIONS TAB
+  // ============================================================================
+  Widget _buildNotificationsTab() {
+    return _buildSectionCard(
+      title: 'Alert Preferences',
+      children: [
+        _notifyTile(
+          'Assignment Submissions',
+          assignmentsEnabled,
+          (v) => setState(() => assignmentsEnabled = v),
+        ),
+        _notifyTile(
+          'Exam Reminders',
+          examsEnabled,
+          (v) => setState(() => examsEnabled = v),
+        ),
+        _notifyTile(
+          'Parent Messages',
+          parentMessagesEnabled,
+          (v) => setState(() => parentMessagesEnabled = v),
+        ),
+        _notifyTile(
+          'Attendance Alerts',
+          attendanceAlertsEnabled,
+          (v) => setState(() => attendanceAlertsEnabled = v),
+        ),
+        _notifyTile(
+          'Grade Updates',
+          gradeUpdatesEnabled,
+          (v) => setState(() => gradeUpdatesEnabled = v),
+        ),
+
+        const SizedBox(height: 20),
+        _saveButton(() => _show('Notification Preferences Saved!')),
+      ],
+    );
+  }
+
+  // ============================================================================
+  // SECURITY TAB — System fields moved to Professional tab, security actions remain.
+  // ============================================================================
+  Widget _buildSecurityTab() {
+    return _buildSectionCard(
+      title: 'Account & Security',
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Text(
+            'Account Status (Metadata)',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: Colors.grey[800],
+            ),
           ),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildStatCard(
-            label: 'Class Teacher',
-            value: isClassTeacher ? classTeacherOfSectionId : 'No',
-            color: isClassTeacher ? Colors.orange : Colors.grey,
-            icon: Icons.class_outlined,
+        _readonly('School ID', schoolId),
+        _readonly('Created By', createdBy),
+        _readonly('Created At', createdAt),
+        _readonly('Last Updated At', updatedAt),
+
+        const SizedBox(height: 24),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Text(
+            'Credentials and Sessions',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: Colors.grey[800],
+            ),
           ),
+        ),
+        _securityTile(
+          'Change Password',
+          Icons.lock,
+          () => _showChangePasswordDialog(),
+        ),
+        _securityTile(
+          'Enable Two-Factor Authentication',
+          Icons.security,
+          () => _show('2FA Setup'),
+        ),
+        _securityTile(
+          'Manage Active Sessions',
+          Icons.devices,
+          () => _show('Sessions Management'),
         ),
       ],
     );
   }
 
-  Widget _buildStatCard({
-    required String label,
-    required String value,
-    required Color color,
-    required IconData icon,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
+  Widget _buildColorfulHeroHeader() {
+    return Column(
+      children: [
+        Stack(
+          alignment: Alignment.center,
+          children: [
+            Container(
+              width: 140,
+              height: 140,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF6366F1), Color(0xFFA855F7), Color(0xFFEC4899)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF6366F1).withOpacity(0.4),
+                    blurRadius: 25,
+                    offset: const Offset(0, 12),
+                  ),
+                ],
+              ),
             ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Colors.black54,
-                  fontWeight: FontWeight.w500,
+            GestureDetector(
+              onTap: _pickImage,
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                child: CircleAvatar(
+                  radius: 60,
+                  backgroundColor: const Color(0xFFF8FAFC),
+                  backgroundImage: _profileImage != null ? FileImage(_profileImage!) : null,
+                  child: _profileImage == null
+                      ? const Icon(Icons.person_outline_rounded, color: Color(0xFF6366F1), size: 50)
+                      : null,
                 ),
               ),
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: 16,
-                  color: color,
-                  fontWeight: FontWeight.bold,
+            ),
+            Positioned(
+              bottom: 8,
+              right: 8,
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: [Color(0xFF6366F1), Color(0xFF4F46E5)]),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: [
+                    BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 10),
+                  ],
                 ),
+                child: const Icon(Icons.edit_rounded, color: Colors.white, size: 18),
               ),
-            ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Text(
+          profileName,
+          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Color(0xFF1E293B), letterSpacing: -0.8),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _heroBadge(department, const Color(0xFFE0E7FF), const Color(0xFF4338CA)),
+            const SizedBox(width: 8),
+            _heroBadge(designation, const Color(0xFFFDF2F8), const Color(0xFFBE185D)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _heroBadge(String text, Color bg, Color textCol) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20), border: Border.all(color: textCol.withOpacity(0.1))),
+      child: Text(text, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: textCol)),
+    );
+  }
+
+  Widget _buildSectionWrapper({required IconData icon, required String title, required Color color, required Color accentColor, required Widget child}) {
+    return Container(
+      color: color.withOpacity(0.3),
+      child: Theme(
+        data: ThemeData().copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: true,
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: accentColor.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, color: accentColor, size: 22),
           ),
-        ],
+          title: Text(
+            title,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.black.withOpacity(0.85)),
+          ),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              child: child,
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildSection({
-    required String title,
-    required IconData icon,
-    required List<Widget> children,
-  }) {
+  Widget _buildFloatingAction() {
+    return Container(
+      height: 64,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF6366F1).withOpacity(0.4),
+            blurRadius: 20,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _show('Vibrant Profile Saved!'),
+          borderRadius: BorderRadius.circular(20),
+          child: const Center(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 22),
+                const SizedBox(width: 12),
+                Text(
+                  'SAVE CHANGES',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: 1.5),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ============================================================================
+  // -------------------------- UI HELPERS --------------------------------------
+  // ============================================================================
+
+  Widget _buildSectionCard({required String title, required List<Widget> children}) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
@@ -630,88 +935,559 @@ class _TeacherProfilePageState extends State<TeacherProfilePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(icon, color: const Color(0xFF6B4CF6), size: 22),
-              const SizedBox(width: 10),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
-                ),
+          if (title.isNotEmpty) ...[
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF2D3142),
+                letterSpacing: -0.5,
               ),
-            ],
-          ),
-          const SizedBox(height: 20),
+            ),
+            const SizedBox(height: 24),
+          ],
           ...children,
         ],
       ),
     );
   }
 
-  Widget _buildInfoRow(String label, String value, {IconData? icon}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 18, color: Colors.grey.shade400),
-            const SizedBox(width: 12),
-          ],
-          Expanded(
-            flex: 2,
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 14,
-                color: Colors.black54,
-                fontWeight: FontWeight.w500,
-              ),
+  Widget _row(bool mobile, List<Widget> items) {
+    if (mobile) {
+      return Column(
+        children: items.map((e) => Padding(padding: const EdgeInsets.only(bottom: 16), child: e)).toList(),
+      );
+    }
+    return Wrap(
+      spacing: 20,
+      runSpacing: 20,
+      children: items.map((e) => SizedBox(width: 300, child: e)).toList(),
+    );
+  }
+
+  Widget _input(String label, String value, Function(String) onChanged) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: Colors.grey[700],
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          initialValue: value,
+          onChanged: (v) => setState(() => onChanged(v)),
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+            fontSize: 15,
+          ),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: const Color(0xFFF5F7FA),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none, // Clean look
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFF8B47E6), width: 1.5),
             ),
           ),
-          Expanded(
-            flex: 3,
-            child: Text(
-              value,
-              style: const TextStyle(
-                fontSize: 15,
-                color: Colors.black87,
-                fontWeight: FontWeight.w600,
-              ),
-              textAlign: TextAlign.right,
+        ),
+      ],
+    );
+  }
+
+  Widget _readonly(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: Colors.grey[600],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          decoration: BoxDecoration(
+            color: Colors.grey[100],
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey[300]!),
+          ),
+          child: Text(
+            value,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+              color: Colors.black54,
             ),
+          ),
+        ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+
+  Widget _inputArea(String label, String value, Function(String) onChanged) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.blueGrey),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            initialValue: value,
+            maxLines: 3,
+            onChanged: (v) => setState(() => onChanged(v)),
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSwitchRow(String label, bool value, Function(bool) onChanged) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
-              color: Colors.black87,
+
+
+
+
+  Widget _passwordField(String label, Function(String) onChanged, bool obscure, VoidCallback onToggle) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            
+            fontWeight: FontWeight.w600,
+            color: Colors.grey[700],
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          // initialValue removed as it was undefined
+          maxLines: 3,
+          onChanged: (v) => setState(() => onChanged(v)),
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+            fontSize: 15,
+          ),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: const Color(0xFFF5F7FA),
+            contentPadding: const EdgeInsets.all(16),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFF8B47E6), width: 1.5),
+            ),
+            suffixIcon: IconButton(
+              icon: Icon(obscure ? Icons.visibility_off_rounded : Icons.visibility_rounded, size: 20),
+              onPressed: onToggle,
             ),
           ),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeColor: const Color(0xFF6B4CF6),
-            activeTrackColor: const Color(0xFFF0EBFF),
+        ),
+      ],
+    );
+  }
+
+  Widget _notifyTile(String title, bool value, Function(bool) onChanged) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+       color: value ? const Color(0xFFF3E5F5) : const Color(0xFFF5F7FA),
+        borderRadius: BorderRadius.circular(12),
+        border: value ? Border.all(color: const Color(0xFF8B47E6).withOpacity(0.3)) : null,
+      ),
+      child: SwitchListTile(
+        title: Text(
+          title,
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: value ? const Color(0xFF6A1B9A) : Colors.black87,
+          ),
+        ),
+        value: value,
+        activeColor: const Color(0xFF8B47E6),
+        onChanged: onChanged,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
+  Widget _securityTile(String title, IconData i, VoidCallback onTap) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 5,
+            offset: const Offset(0, 2),
           ),
         ],
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+          ),
+        ),
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: const Color(0xFF8B47E6).withOpacity(0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(i, color: const Color(0xFF8B47E6), size: 20),
+        ),
+        trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+        onTap: onTap,
+      ),
+    );
+  }
+
+  Widget _title(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+        color: Color(0xFF2D3142),
+      ), 
+    ),
+  );
+
+  Widget _saveButton(VoidCallback f) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ElevatedButton.icon(
+        onPressed: f,
+        icon: const Icon(Icons.check_circle_outline, size: 20),
+        label: const Text('Save Changes'),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: const Color(0xFF2D3142),
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ),
+    );
+  }
+
+
+
+  void _show(String msg) {
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text(msg),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String? _validatePasswordStrength(String password) {
+    if (password.length < 8) {
+      return 'Password must be at least 8 characters long';
+    }
+    if (!password.contains(RegExp(r'[A-Z]'))) {
+      return 'Password must contain at least one uppercase letter (A-Z)';
+    }
+    if (!password.contains(RegExp(r'[a-z]'))) {
+      return 'Password must contain at least one lowercase letter (a-z)';
+    }
+    if (!password.contains(RegExp(r'[0-9]'))) {
+      return 'Password must contain at least one number (0-9)';
+    }
+    if (!password.contains(RegExp(r'[@#$%&*!^()_+=\-\[\]{}|;:,.<>?/~`]'))) {
+      return 'Password must contain at least one special character (@, #, \$, %, &, etc.)';
+    }
+    return null;
+  }
+
+  void _showChangePasswordDialog() {
+    final oldPasswordController = TextEditingController();
+    final newPasswordController = TextEditingController();
+    final confirmPasswordController = TextEditingController();
+    bool obscureOld = true;
+    bool obscureNew = true;
+    bool obscureConfirm = true;
+    bool isLoading = false;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (sbContext, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text(
+            'Change Password',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 22),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Enter your current password and choose a new one',
+                  style: TextStyle(color: Colors.black54),
+                ),
+                const SizedBox(height: 24),
+                TextField(
+                  controller: oldPasswordController,
+                  obscureText: obscureOld,
+                  enabled: !isLoading,
+                  decoration: InputDecoration(
+                    labelText: 'Current Password',
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      icon: Icon(obscureOld ? Icons.visibility_off : Icons.visibility),
+                      onPressed: () => setDialogState(() => obscureOld = !obscureOld),
+                    ),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: newPasswordController,
+                  obscureText: obscureNew,
+                  enabled: !isLoading,
+                  decoration: InputDecoration(
+                    labelText: 'New Password',
+                    prefixIcon: const Icon(Icons.lock),
+                    suffixIcon: IconButton(
+                      icon: Icon(obscureNew ? Icons.visibility_off : Icons.visibility),
+                      onPressed: () => setDialogState(() => obscureNew = !obscureNew),
+                    ),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: confirmPasswordController,
+                  obscureText: obscureConfirm,
+                  enabled: !isLoading,
+                  decoration: InputDecoration(
+                    labelText: 'Confirm New Password',
+                    prefixIcon: const Icon(Icons.lock),
+                    suffixIcon: IconButton(
+                      icon: Icon(obscureConfirm ? Icons.visibility_off : Icons.visibility),
+                      onPressed: () => setDialogState(() => obscureConfirm = !obscureConfirm),
+                    ),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isLoading ? null : () => Navigator.pop(sbContext),
+              child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              onPressed: isLoading
+                  ? null
+                  : () async {
+                      // Validate
+                      if (oldPasswordController.text.isEmpty) {
+                        if (!mounted) return;
+                        showDialog(
+                          context: sbContext,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Validation Error'),
+                            content: const Text('Please enter your current password'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('OK'),
+                              ),
+                            ],
+                          ),
+                        );
+                        return;
+                      }
+                      
+                      // Password strength validation
+                      final passwordError = _validatePasswordStrength(newPasswordController.text);
+                      if (passwordError != null) {
+                        if (!mounted) return;
+                        showDialog(
+                          context: sbContext,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Weak Password'),
+                            content: Text(passwordError),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('OK'),
+                              ),
+                            ],
+                          ),
+                        );
+                        return;
+                      }
+                      
+                      if (newPasswordController.text != confirmPasswordController.text) {
+                        if (!mounted) return;
+                        showDialog(
+                          context: sbContext,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Validation Error'),
+                            content: const Text('Passwords do not match'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('OK'),
+                              ),
+                            ],
+                          ),
+                        );
+                        return;
+                      }
+
+                      setDialogState(() => isLoading = true);
+
+                      // Assuming AuthService is imported and available
+                      // import 'package:your_app_name/services/auth_service.dart';
+                      final authService = AuthService();
+                      final result = await authService.changePassword(
+                        oldPassword: oldPasswordController.text,
+                        newPassword: newPasswordController.text,
+                      );
+
+                      setDialogState(() => isLoading = false);
+
+                      if (sbContext.mounted) {
+                        Navigator.pop(sbContext);
+                        if (result['success']) {
+                          if (this.context.mounted) {
+                            // Show success message using Dialog
+                            showDialog(
+                              context: this.context,
+                              barrierDismissible: false,
+                              builder: (successCtx) => AlertDialog(
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.check_circle, color: Colors.green, size: 60),
+                                    const SizedBox(height: 20),
+                                    const Text(
+                                      'Success',
+                                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    const Text('Password changed successfully! Logging out...'),
+                                  ],
+                                ),
+                              ),
+                            );
+                            
+                            // Wait for 2 seconds then logout and redirect
+                            Future.delayed(const Duration(seconds: 2), () async {
+                              await AuthService().logout();
+                              if (mounted) {
+                                Navigator.of(this.context, rootNavigator: true).pushAndRemoveUntil(
+                                  MaterialPageRoute(
+                                    builder: (_) => const main_login.LoginScreen(),
+                                  ),
+                                  (_) => false,
+                                );
+                              }
+                            });
+                          }
+                        } else {
+                          if (!mounted) return;
+                          showDialog(
+                            context: this.context,
+                            builder: (errCtx) => AlertDialog(
+                              title: const Row(
+                                children: [
+                                  Icon(Icons.error, color: Colors.red, size: 28),
+                                  SizedBox(width: 10),
+                                  Text('Error'),
+                                ],
+                              ),
+                              content: Text(result['message'] ?? 'Failed to change password'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(errCtx),
+                                  child: const Text('OK'),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF8B47E6),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                minimumSize: const Size(120, 45),
+              ),
+              child: isLoading
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : const Text('Change Password'),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
-

@@ -25,6 +25,9 @@ urlpatterns = [
     path('profile/update/', views.update_profile, name='update_profile'),
     path('change-password/', views.change_password, name='change_password'),
     path('create-password/', views.create_password, name='create_password'),
+    path('request-otp/', views.request_otp, name='request_otp'),
+    path('reset-password-otp/', views.reset_password_with_otp, name='reset_password_with_otp'),
+    path('create-financial-user/', views.create_financial_user, name='create_financial_user'),
     
     # Roles
     path('roles/', views.RoleListView.as_view(), name='roles_list'),

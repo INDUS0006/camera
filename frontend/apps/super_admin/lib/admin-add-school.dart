@@ -697,4 +697,3 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
     );
   }
 }
-

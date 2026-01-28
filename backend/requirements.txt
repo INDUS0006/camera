@@ -6,8 +6,9 @@ django-filter==23.5
 Pillow>=10.2.0
 python-decouple==3.8
 setuptools
-psycopg[binary]
+psycopg2-binary>=2.9.0
 channels==4.1.0
 daphne
-
+pandas
 openpyxl
+openai>=1.0.0

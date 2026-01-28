@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:core/api/auth_service.dart';
 import 'package:super_admin_app/main.dart' as super_admin;
 import 'create_password.dart';
+import 'forgot_password_flow.dart';
+import 'dart:math';
+import 'dart:developer' as dev;
 
 void main() {
   runApp(const AdminLoginPage());
@@ -18,6 +21,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _passwordFocusNode = FocusNode();
   bool _obscurePassword = true;
   bool _isLoading = false;
 
@@ -25,7 +29,77 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _passwordFocusNode.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleLogin() async {
+    if (_isLoading) return;
+
+    // All validation and login logic is handled by the backend
+    setState(() {
+      _isLoading = true;
+    });
+
+    final authService = AuthService();
+    final result = await authService.login(
+      email: _emailController.text.trim(),
+      password: _passwordController.text,
+      role: 'admin',
+    );
+
+    setState(() {
+      _isLoading = false;
+    });
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result['message'] ?? 'Login attempt completed'),
+          backgroundColor: result['success']
+              ? const Color(0xFF667EEA)
+              : Colors.red,
+        ),
+      );
+
+      if (result['success']) {
+        // Check if user needs to create password
+        final needsPasswordCreation = result['needs_password_creation'] as bool? ?? false;
+        
+        if (needsPasswordCreation) {
+          // Navigate to create password page
+          final passwordCreated = await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => CreatePasswordPage(
+                role: 'admin',
+                userData: result['user'],
+                tokens: result['tokens'],
+                routes: result['routes'],
+              ),
+            ),
+          );
+          
+          // If password was created successfully, navigate back to role selection
+          if (passwordCreated == true && mounted) {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const super_admin.AdminDashboardApp(),
+              ),
+            );
+          }
+        } else {
+          // Navigate to Super Admin dashboard
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const super_admin.AdminDashboardApp(),
+            ),
+          );
+        }
+      }
+    }
   }
 
   @override
@@ -105,6 +179,10 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                         TextFormField(
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          onFieldSubmitted: (_) {
+                            FocusScope.of(context).requestFocus(_passwordFocusNode);
+                          },
                           decoration: InputDecoration(
                             labelText: 'Email Address',
                             hintText: 'Enter your email',
@@ -128,7 +206,10 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                         // Password Field
                         TextFormField(
                           controller: _passwordController,
+                          focusNode: _passwordFocusNode,
                           obscureText: _obscurePassword,
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) => _handleLogin(),
                           decoration: InputDecoration(
                             labelText: 'Password',
                             hintText: 'Enter your password',
@@ -159,7 +240,41 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                           // Validation is handled by backend
                           validator: (value) => null,
                         ),
-                        const SizedBox(height: 32),
+                        
+                        // Forgot Password Link
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () {
+                              // Show forgot password dialog
+                              showDialog(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('Forgot Password'),
+                                  content: const Text(
+                                    'Please contact your administrator to reset your password.',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context),
+                                      child: const Text('OK'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                            child: const Text(
+                              'Forgot Password?',
+                              style: TextStyle(
+                                color: Color(0xFF667EEA),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                        
+                        const SizedBox(height: 8),
 
                         // Login Button
                         SizedBox(
@@ -266,6 +381,19 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                                   ),
                           ),
                         ),
+                        const SizedBox(height: 16),
+                        Center(
+                          child: TextButton(
+                            onPressed: () => _showForgotPasswordDialog(context),
+                            child: const Text(
+                              'Forgot password',
+                              style: TextStyle(
+                                color: Color(0xFF667EEA),
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -276,6 +404,94 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
         ),
       ),
     ),
+    );
+  }
+
+  void _showForgotPasswordDialog(BuildContext context) {
+    final emailController = TextEditingController(text: _emailController.text);
+    bool isDialogLoading = false;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('Forgot Password', style: TextStyle(fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Enter your registered email address to receive a password reset link.', style: TextStyle(color: Colors.black54)),
+              const SizedBox(height: 20),
+              TextField(
+                controller: emailController,
+                enabled: !isDialogLoading,
+                decoration: InputDecoration(
+                  labelText: 'Email Address',
+                  hintText: 'admin@school.com',
+                  prefixIcon: const Icon(Icons.email_outlined),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isDialogLoading ? null : () => Navigator.pop(context),
+              child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              onPressed: isDialogLoading
+                  ? null
+                  : () async {
+                      setDialogState(() => isDialogLoading = true);
+                      final authService = AuthService();
+                      final result = await authService.requestPasswordResetOtp(emailController.text);
+
+                      if (context.mounted) {
+                        setDialogState(() => isDialogLoading = false);
+                        if (result['success']) {
+                          Navigator.pop(context); // Close dialog
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => ForgotPasswordFlow(
+                                email: emailController.text,
+                                role: 'admin',
+                              ),
+                            ),
+                          );
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(result['message']),
+                              backgroundColor: Colors.red,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF667EEA),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                minimumSize: const Size(120, 45),
+              ),
+              child: isDialogLoading
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : const Text('Send Reset Link'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

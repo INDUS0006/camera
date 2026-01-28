@@ -309,7 +309,7 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
           
           final className = studentMap['applying_class'] as String? ?? 
                            studentMap['class_name'] as String? ?? '';
-          final grade = studentMap['grade'] as String? ?? '';
+          final section = studentMap['section'] as String? ?? '';
 
           // Get student's school_id for filtering
           final studentSchoolId = studentMap['school_id']?.toString();
@@ -325,7 +325,7 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
               username: username.isNotEmpty ? username : studentId,
               type: ContactType.student,
               className: className,
-              grade: grade,
+              section: section,
               avatar: _getInitials(displayName),
             );
             _messages[studentId] = [];
@@ -1115,7 +1115,7 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
               username: group.id,
               type: ContactType.group,
               className: group.className,
-              grade: group.grade,
+              section: group.section,
               avatar: '👥',
             );
             _messages[group.id] = [];
@@ -1577,9 +1577,9 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
                     const SizedBox(height: 2),
                     Text(
                       contact.type == ContactType.student
-                          ? '${contact.className ?? ''} ${contact.grade ?? ''}'.trim().isEmpty
+                          ? '${contact.className ?? ''} ${contact.section ?? ''}'.trim().isEmpty
                               ? 'Student'
-                              : '${contact.className ?? ''} ${contact.grade ?? ''}'.trim()
+                              : '${contact.className ?? ''} ${contact.section ?? ''}'.trim()
                           : contact.subject ?? 'Teacher',
                       style: TextStyle(fontSize: 13, color: Colors.grey[600]),
                     ),
@@ -1955,7 +1955,7 @@ class ChatContact {
     required this.type,
     required this.avatar,
     this.className,
-    this.grade,
+    this.section,
     this.subject,
   });
 }
@@ -3970,4 +3970,3 @@ class _ChatScreenState extends State<_ChatScreen> {
     );
   }
 }
-

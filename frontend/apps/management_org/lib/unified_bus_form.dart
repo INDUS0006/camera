@@ -289,6 +289,9 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
         // Sync afternoon stops from morning if they don't exist
         if (_afternoonStops.isEmpty && _morningStops.isNotEmpty) {
           _syncAfternoonStopsFromMorning();
+        } else {
+          // Sync students from morning stops to afternoon stops (students assigned to morning should appear in afternoon)
+          _syncAfternoonStopsFromMorning();
         }
       }
     } catch (e) {
@@ -407,7 +410,7 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                       ElevatedButton(
                         onPressed: _isSubmitting ? null : _submitForm,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: _isSuccess ? Colors.green : const Color(0xFF667EEA),
+                          backgroundColor: const Color(0xFF667EEA),
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 24,
@@ -423,19 +426,10 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                                   color: Colors.white,
                                 ),
                               )
-                            : _isSuccess
-                                ? const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text('Saved!'),
-                                      SizedBox(width: 8),
-                                      Icon(Icons.check_circle, size: 18),
-                                    ],
-                                  )
-                                : Text(widget.bus == null
-                                    ? 'Create Bus'
-                                    : 'Update Bus'),
-                        ),
+                            : Text(widget.bus == null
+                                ? 'Create Bus'
+                                : 'Update Bus'),
+                      ),
                     ],
                   ),
                 ],
@@ -626,7 +620,7 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                 Expanded(
                   child: ListTile(
                     title: const Text('Morning Start Time *'),
-                    subtitle: Text(formatTimeWith24h(context, _morningStartTime)),
+                    subtitle: Text(_morningStartTime?.format(context) ?? 'Select time'),
                     trailing: const Icon(Icons.access_time),
                     onTap: () async {
                       final time = await showTimePicker(
@@ -642,7 +636,7 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                 Expanded(
                   child: ListTile(
                     title: const Text('Morning End Time *'),
-                    subtitle: Text(formatTimeWith24h(context, _morningEndTime)),
+                    subtitle: Text(_morningEndTime?.format(context) ?? 'Select time'),
                     trailing: const Icon(Icons.access_time),
                     onTap: () async {
                       final time = await showTimePicker(
@@ -663,7 +657,7 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                 Expanded(
                   child: ListTile(
                     title: const Text('Afternoon Start Time *'),
-                    subtitle: Text(formatTimeWith24h(context, _afternoonStartTime)),
+                    subtitle: Text(_afternoonStartTime?.format(context) ?? 'Select time'),
                     trailing: const Icon(Icons.access_time),
                     onTap: () async {
                       final time = await showTimePicker(
@@ -679,7 +673,7 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                 Expanded(
                   child: ListTile(
                     title: const Text('Afternoon End Time *'),
-                    subtitle: Text(formatTimeWith24h(context, _afternoonEndTime)),
+                    subtitle: Text(_afternoonEndTime?.format(context) ?? 'Select time'),
                     trailing: const Icon(Icons.access_time),
                     onTap: () async {
                       final time = await showTimePicker(
@@ -867,7 +861,7 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                       child: ListTile(
                         title: const Text('Stop Time *'),
                         subtitle: Text(
-                          formatTimeWith24h(context, stop.time),
+                          stop.time ?? 'Not set - Click to select time',
                           style: TextStyle(
                             color: stop.time == null ? Colors.orange : Colors.black,
                             fontStyle: stop.time == null ? FontStyle.italic : FontStyle.normal,
@@ -926,16 +920,15 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                       'Students at this stop:',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    if (!isAfternoon)
-                      ElevatedButton.icon(
-                        onPressed: onAddStudents,
-                        icon: const Icon(Icons.person_add, size: 18),
-                        label: const Text('Add Students'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF51CF66),
-                          foregroundColor: Colors.white,
-                        ),
+                    ElevatedButton.icon(
+                      onPressed: onAddStudents,
+                      icon: const Icon(Icons.person_add, size: 18),
+                      label: const Text('Add Students'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF51CF66),
+                        foregroundColor: Colors.white,
                       ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -954,7 +947,7 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                       ),
                       title: Text(student['student_name'] ?? 'Unknown'),
                       subtitle: Text('ID: ${student['student_id_string'] ?? student['id'] ?? 'N/A'}'),
-                      trailing: isAfternoon ? null : IconButton(
+                      trailing: IconButton(
                         icon: const Icon(Icons.delete, color: Colors.red),
                         onPressed: () {
                           setState(() {
@@ -1813,50 +1806,42 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
       busSavedSuccessfully = true;
       
       // 2-5. Create stops and assign students (non-critical - errors won't prevent dialog from closing)
-      // 2-5. Create stops and assign students (non-critical - errors won't prevent dialog from closing)
       try {
-        // 2. Delete existing stops for this bus (if editing)
-        if (widget.bus != null) {
-          final existingStopsResponse = await _apiService.get(
-              '${Endpoints.busStops}?bus=$busNumber');
-          if (existingStopsResponse.success &&
-              existingStopsResponse.data != null) {
-            List existingStops = [];
-            if (existingStopsResponse.data is List) {
-              existingStops = existingStopsResponse.data as List;
-            } else if (existingStopsResponse.data is Map) {
-              final dataMap = existingStopsResponse.data as Map<String, dynamic>;
-              existingStops = dataMap['results'] as List? ?? dataMap['data'] as List? ?? [];
-            }
-
-            for (var stop in existingStops) {
-              final stopId = stop['stop_id']?.toString();
-              if (stopId != null) {
-                await _apiService.delete('${Endpoints.busStops}$stopId/');
-              }
+      // 2. Delete existing stops for this bus (if editing)
+      if (widget.bus != null) {
+        final existingStopsResponse = await _apiService.get(
+            '${Endpoints.busStops}?bus=$busNumber');
+        if (existingStopsResponse.success &&
+            existingStopsResponse.data is List) {
+          final existingStops = existingStopsResponse.data as List;
+          for (var stop in existingStops) {
+            final stopId = stop['stop_id']?.toString();
+            if (stopId != null) {
+              await _apiService.delete('${Endpoints.busStops}$stopId/');
             }
           }
         }
-        
-        // 3. Create Morning Stops
-        for (var stop in _morningStops) {
+      }
+      
+      // 3. Create Morning Stops
+      for (var stop in _morningStops) {
           if (stop.name.isEmpty) continue;
           try {
-            final stopData = {
-              'bus': busNumber,
-              'stop_name': stop.name,
-              'stop_address': stop.address,
-              'stop_time': stop.time,
-              'route_type': 'morning',
-              'stop_order': stop.order,
-            };
-            final stopResponse =
-                await _apiService.post(Endpoints.busStops, body: stopData);
+        final stopData = {
+          'bus': busNumber,
+          'stop_name': stop.name,
+          'stop_address': stop.address,
+          'stop_time': stop.time,
+          'route_type': 'morning',
+          'stop_order': stop.order,
+        };
+        final stopResponse =
+            await _apiService.post(Endpoints.busStops, body: stopData);
             if (stopResponse.success) {
-              final responseData = stopResponse.data;
-              if (responseData is Map) {
+        final responseData = stopResponse.data;
+        if (responseData is Map) {
                 final stopId = responseData['stop_id']?.toString() ?? 
-                               responseData['id']?.toString();
+                   responseData['id']?.toString();
                 if (stopId != null && stopId.isNotEmpty) {
                   stop.stopId = stopId;
                 }
@@ -1865,27 +1850,27 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
           } catch (e) {
             debugPrint('Error creating morning stop "${stop.name}": $e');
           }
-        }
-        
-        // 4. Create Afternoon Stops
-        for (var stop in _afternoonStops) {
+      }
+      
+      // 4. Create Afternoon Stops
+      for (var stop in _afternoonStops) {
           if (stop.name.isEmpty) continue;
           try {
-            final stopData = {
-              'bus': busNumber,
-              'stop_name': stop.name,
-              'stop_address': stop.address,
-              'stop_time': stop.time,
-              'route_type': 'afternoon',
-              'stop_order': stop.order,
-            };
-            final stopResponse =
-                await _apiService.post(Endpoints.busStops, body: stopData);
+        final stopData = {
+          'bus': busNumber,
+          'stop_name': stop.name,
+          'stop_address': stop.address,
+          'stop_time': stop.time,
+          'route_type': 'afternoon',
+          'stop_order': stop.order,
+        };
+        final stopResponse =
+            await _apiService.post(Endpoints.busStops, body: stopData);
             if (stopResponse.success) {
-              final responseData = stopResponse.data;
-              if (responseData is Map) {
+        final responseData = stopResponse.data;
+        if (responseData is Map) {
                 final stopId = responseData['stop_id']?.toString() ?? 
-                               responseData['id']?.toString();
+                   responseData['id']?.toString();
                 if (stopId != null && stopId.isNotEmpty) {
                   stop.stopId = stopId;
                 }
@@ -1894,33 +1879,39 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
           } catch (e) {
             debugPrint('Error creating afternoon stop "${stop.name}": $e');
           }
-        }
-        
-        // 5. Assign Students to Stops
-        for (var stop in [..._morningStops, ..._afternoonStops]) {
-          if (stop.stopId != null && stop.students.isNotEmpty) {
-            for (var student in stop.students) {
-              final studentId = student['student_id_string']?.toString() ?? 
-                               student['id']?.toString() ?? '';
+      }
+      
+      // 5. Assign Students to Stops
+        final assignedStudentIds = <String>{};
+      for (var stop in [..._morningStops, ..._afternoonStops]) {
+        if (stop.stopId != null && stop.students.isNotEmpty) {
+          for (var student in stop.students) {
+            final studentId = student['student_id_string']?.toString() ?? 
+                             student['id']?.toString() ?? '';
+            
+              if (studentId.isEmpty || assignedStudentIds.contains(studentId)) {
+              continue;
+            }
+            
+            try {
+              final response = await _apiService.post(Endpoints.busStopStudents, body: {
+                'stop': stop.stopId,
+                'student_id': studentId,
+              });
               
-              if (studentId.isEmpty) {
-                continue;
+              if (response.success) {
+                assignedStudentIds.add(studentId);
+              } else {
+                // During form submission, just log the error - don't show popup
+                // The popup should only show when user is actively adding a student to a stop
+                final errorMessage = response.error ?? 'Failed to assign student';
+                debugPrint('Error assigning student $studentId during form submission: $errorMessage');
+                // Note: Students that fail to assign will simply not be added to the stop
+                // User can add them later after resolving the conflict
               }
-              
-              try {
-                final response = await _apiService.post(Endpoints.busStopStudents, body: {
-                  'stop': stop.stopId,
-                  'student_id': studentId,
-                  'school_id': schoolId,  // Include school_id for proper filtering
-                });
-                
-                if (!response.success) {
-                  final errorMessage = response.error ?? 'Failed to assign student';
-                  debugPrint('Error assigning student $studentId during form submission: $errorMessage');
-                }
-              } catch (e) {
-                debugPrint('Error assigning student: $e');
-              }
+            } catch (e) {
+              debugPrint('Error assigning student: $e');
+            }
             }
           }
         }
@@ -1929,12 +1920,9 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
         debugPrint('Error creating stops or assigning students: $e');
       }
       
-      // Reset submitting state and show success briefly
+      // Reset submitting state
       if (mounted) {
-        setState(() {
-          _isSubmitting = false;
-          _isSuccess = true;
-        });
+        setState(() => _isSubmitting = false);
       }
       
       // Call onSave callback to refresh the bus list (before closing dialog)
@@ -1944,10 +1932,8 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
         debugPrint('Error in onSave callback: $e');
       }
       
-      // Wait a moment so the user sees the "Saved!" state (Auto-updated feel)
-      await Future.delayed(const Duration(milliseconds: 800));
-      
       // Close dialog and return true to indicate success
+      // This MUST happen - bus is saved, so dialog should close regardless of stops/students
       if (mounted) {
         Navigator.of(context).pop(true);
       }
@@ -1992,5 +1978,4 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
     }
   }
 }
-
 

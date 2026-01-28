@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:main_login/main.dart' as main_login;
+import 'services/api_service.dart' as api;
 
 void main() {
   runApp(const MyClassesApp());
@@ -52,49 +53,31 @@ class _MyClassesPageState extends State<MyClassesPage> {
   }
 
   void _loadClasses() async {
-    await Future.delayed(const Duration(seconds: 1));
-    setState(() {
-      classes = _generateMockClasses();
-      isLoading = false;
-    });
-  }
-
-  List<Map<String, dynamic>> _generateMockClasses() {
-    final subjects = [
-      'Mathematics',
-      'Science',
-      'English',
-      'History',
-      'Geography',
-      'Physics',
-      'Chemistry',
-      'Biology',
-    ];
-    final classNames = [
-      'Class A',
-      'Class B',
-      'Class C',
-      'Class D',
-      'Class E',
-      'Class F',
-    ];
-    final icons = ['📐', '🔬', '📖', '🏛️', '🌍', '⚡', '🧪', '🧬'];
-    final List<Map<String, dynamic>> data = [];
-    final Random random = Random();
-
-    for (int i = 0; i < classNames.length; i++) {
-      data.add({
-        'name': classNames[i],
-        'subject': subjects[i % subjects.length],
-        'icon': icons[i % icons.length],
-        'students': random.nextInt(20) + 15,
-        'attendance': random.nextInt(20) + 80,
-        'schedule': ['Mon 9:00 AM', 'Wed 10:30 AM', 'Fri 2:00 PM'][i % 3],
-        'room': 'Room ${String.fromCharCode(65 + i)}${random.nextInt(10) + 1}',
-        'color': classColors[i % classColors.length], // Assign border color
+    try {
+      final data = await api.ApiService.fetchTeacherClasses();
+      setState(() {
+        classes = data.map<Map<String, dynamic>>((json) {
+           return {
+             'id': json['id'],
+             'name': json['name'],
+             'section': json['section'],
+             'subject': (json['subjects'] != null && (json['subjects'] as List).isNotEmpty) 
+                 ? (json['subjects'] as List).first.toString() 
+                 : 'General',
+             'icon': '📚', // Default icon
+             'students': json['students_count'] ?? 0,
+             'attendance': -1, // Not provided by this API
+             'schedule': json['schedule_summary'] ?? 'TBA',
+             'room': json['room_number'] ?? 'TBA',
+             'color': classColors[classes.length % classColors.length],
+           };
+        }).toList();
+        isLoading = false;
       });
+    } catch (e) {
+      debugPrint('Error loading classes: $e');
+      setState(() => isLoading = false);
     }
-    return data;
   }
 
   @override
@@ -181,95 +164,18 @@ class _MyClassesPageState extends State<MyClassesPage> {
             IconButton(
               onPressed: () => Navigator.of(context).pop(),
               icon: const Icon(
-                Icons.arrow_back_ios_new_rounded,
+                Icons.arrow_back,
                 color: Colors.white,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 6),
-            const Expanded(
-              child: Text(
-                "School",
-                overflow: TextOverflow.ellipsis,
-                maxLines: 2,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  height: 1.2,
-                ),
+                size: 24,
               ),
             ),
             const SizedBox(width: 10),
-            const CircleAvatar(
-              radius: 20,
-              backgroundColor: Colors.white24,
-              child: Text("👨‍🏫"),
-            ),
-            const SizedBox(width: 8),
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "Teacher Dashboard",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                  ),
-                ),
-                Text(
-                  "Teacher",
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-              ],
-            ),
-            const SizedBox(width: 10),
-            TextButton(
-              onPressed: () {
-                showDialog(
-                  context: context,
-                  builder: (BuildContext dialogContext) {
-                    return AlertDialog(
-                      title: const Text('Logout'),
-                      content: const Text('Are you sure you want to logout?'),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.of(dialogContext).pop(),
-                          child: const Text('Cancel'),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            Navigator.of(dialogContext).pop();
-                            Navigator.pushAndRemoveUntil(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const main_login.LoginScreen(),
-                              ),
-                              (route) => false,
-                            );
-                          },
-                          child: const Text('Logout', style: TextStyle(color: Colors.red)),
-                        ),
-                      ],
-                    );
-                  },
-                );
-              },
-              style: TextButton.styleFrom(
-                backgroundColor: Colors.white.withValues(alpha: 0.25),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: const Text(
-                "Logout",
-                style: TextStyle(fontWeight: FontWeight.w700),
+            const Text(
+              "My Classes",
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
               ),
             ),
           ],
@@ -367,45 +273,59 @@ class _MyClassesPageState extends State<MyClassesPage> {
     );
   }
 
-  // New helper widget for a single stat card
   Widget _buildStatCard(BuildContext context, Map<String, dynamic> stat) {
     final Color txtColor = stat['color'] as Color;
 
     return Expanded(
       child: Container(
-        // Added decoration to create the white card with the top blue border
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(15),
-          border: Border(
-            // THIS ADDS THE BLUE TOP BORDER LINE
-            top: BorderSide(color: txtColor, width: 4),
-          ),
-          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 6)],
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
-        padding: const EdgeInsets.all(18),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // Icon is now a standard Material Icon
-            Icon(stat['icon'] as IconData, size: 32, color: txtColor),
-            const SizedBox(height: 8),
-            Text(
-              stat['value'],
-              style: TextStyle(
+            // Top Bar
+            Container(
+              height: 4,
+              decoration: BoxDecoration(
                 color: txtColor,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(15),
+                  topRight: Radius.circular(15),
+                ),
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              stat['label'],
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF444444),
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(stat['icon'] as IconData, size: 28, color: txtColor),
+                  const SizedBox(height: 6),
+                  Text(
+                    stat['value'],
+                    style: TextStyle(
+                      color: txtColor,
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    stat['label'],
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -583,4 +503,3 @@ class _MyClassesPageState extends State<MyClassesPage> {
     );
   }
 }
-

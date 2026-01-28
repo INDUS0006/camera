@@ -11,6 +11,10 @@ class Endpoints {
   static const String register = '/auth/register/';
   static const String routes = '/auth/routes/';
   static const String createPassword = '/auth/create-password/';
+  static const String requestOtp = '/auth/request-otp/';
+  static const String resetPasswordOtp = '/auth/reset-password-otp/';
+  static const String changePassword = '/auth/change-password/';
+  static const String financialUsers = '/management-admin/financial-users/';
 
   // Admin endpoints
   static const String adminSchools = '/super-admin/schools/';
@@ -35,24 +39,27 @@ class Endpoints {
   static const String activities = '/management-admin/activities/';
   static const String awards = '/management-admin/awards/';
   static const String campusFeatures = '/management-admin/campus-features/';
-
+  static const String gallery = '/management-admin/galleries/';
+  static const String timetables = '/management-admin/timetables/';
   static const String notifications = '/management/notifications';
   static const String calendar = '/management/calendar';
   static const String campusLife = '/management/campus-life';
-  static const String gallery = '/management-admin/gallery/';
 
   // Teacher endpoints
-  static const String teacherClasses = '/teacher/classes';
-  static const String teacherStudents = '/teacher/students';
-  static const String teacherTimetable = '/teacher/timetable';
-  static const String teacherExams = '/teacher/exams';
-  static const String teacherGrades = '/teacher/grades';
-  static const String teacherAttendance = '/teacher/attendance';
-  static const String teacherAssignment = '/teacher/assignments';
-  static const String teacherStudyMaterial = '/teacher/study-material';
-  static const String teacherCommunication = '/teacher/communication';
-  static const String teacherResults = '/teacher/results';
-  static const String teacherProfile = '/teacher/profile';
+  static const String teacherClasses = '/teacher/classes/';
+  static const String teacherStudents = '/teacher/students/';
+  static const String teacherTimetable = '/teacher/timetable/';
+  static const String teacherExams = '/teacher/exams/';
+  static const String teacherHomework = '/teacher/homework/';
+  static const String teacherGrades = '/teacher/grades/';
+  static const String teacherAttendance = '/teacher/attendance/';
+  static const String teacherAssignment = '/teacher/assignments/';
+  static const String teacherStudyMaterial = '/teacher/study-material/';
+  static const String teacherCommunication = '/teacher/communication/';
+  static const String teacherResults = '/teacher/results/';
+  static const String teacherProfile = '/teacher/profile/';
+  static const String teacherTimetableTemplate = '/teacher/timetables/template/';
+  static const String teacherTimetableImport = '/teacher/timetables/import/';
 
   // Parent endpoints
   static const String parentDashboard = '/parent/dashboard';
@@ -61,7 +68,7 @@ class Endpoints {
   static const String parentResults = '/parent/results';
   static const String parentTests = '/parent/tests';
   static const String parentProjects = '/parent/projects';
-  static const String parentHomework = '/parent/homework';
+  static const String parentHomework = '/student-parent/dashboard/homework/';
   static const String parentDailyTask = '/parent/daily-tasks';
   static const String parentCalendar = '/parent/calendar';
   static const String parentGallery = '/parent/gallery';

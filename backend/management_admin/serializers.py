@@ -75,12 +75,12 @@ class TeacherSerializer(SchoolIdMixin, serializers.ModelSerializer):
     """Serializer for Teacher model"""
     user = UserSerializer(read_only=True)
     department_name = serializers.CharField(source='department.name', read_only=True)
-    department = serializers.PrimaryKeyRelatedField(
-        queryset=Department.objects.all(),
+    department = serializers.CharField(
         required=False,
         allow_null=True,
-        help_text='Department ID (optional)'
+        help_text='Department Name (string)'
     )
+    # Forced reload comment to ensure changes are picked up
     profile_photo_url = serializers.SerializerMethodField()
     
     # Make employee_no required but allow auto-generation if not provided
@@ -97,9 +97,11 @@ class TeacherSerializer(SchoolIdMixin, serializers.ModelSerializer):
             'first_name', 'last_name', 'qualification',
             'joining_date', 'dob', 'gender',
             'blood_group', 'nationality', 'mobile_no', 'email', 'address',
-            'class_teacher_class', 'class_teacher_grade', 'subject_specialization',
-            'emergency_contact', 'emergency_contact_relation', 'profile_photo', 'profile_photo_url', 
-            'is_class_teacher', 'is_active', 'salary', 'experience',
+            'class_teacher_class', 'class_teacher_section', 'subject_specialization',
+            'emergency_contact', 'emergency_contact_relation', 'experience', 'salary',
+            'marital_status', 'permanent_address',
+            'profile_photo', 'profile_photo_url',
+            'is_class_teacher', 'is_active',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['created_at', 'updated_at', 'user', 'profile_photo_url']
@@ -124,6 +126,43 @@ class TeacherSerializer(SchoolIdMixin, serializers.ModelSerializer):
             return obj.profile_photo
         return None
     
+    def _handle_department(self, validated_data):
+        """
+        Helper to find or create department from string name in validated_data.
+        Returns the Department instance or None.
+        """
+        department_input = validated_data.get('department')
+        
+        # If department is not in validated_data or is None, do nothing
+        if 'department' not in validated_data:
+            return None
+            
+        # Remove raw string from validated_data so it doesn't cause issues
+        department_name = validated_data.pop('department')
+        
+        if not department_name or not isinstance(department_name, str):
+            return None
+            
+        request = self.context.get('request')
+        if not request or not request.user:
+            return None
+            
+        school_id = get_user_school_id(request.user)
+        if not school_id:
+            return None
+            
+        try:
+            school = School.objects.get(school_id=school_id)
+            # Find or create department
+            department, _ = Department.objects.get_or_create(
+                school=school,
+                name=department_name.strip(),
+                defaults={'description': f'Department of {department_name}'}
+            )
+            return department
+        except Exception:
+            return None
+
     def create(self, validated_data):
         import random
         import string
@@ -223,9 +262,25 @@ class TeacherSerializer(SchoolIdMixin, serializers.ModelSerializer):
         
         if 'is_class_teacher' not in validated_data:
             validated_data['is_class_teacher'] = False
+            
+        # Handle department - lookup or create
+        department = self._handle_department(validated_data)
+        if department:
+            validated_data['department'] = department
         
         teacher = Teacher.objects.create(user=user, **validated_data)
         return teacher
+
+    def update(self, instance, validated_data):
+        """Update teacher"""
+        # Handle department
+        if 'department' in validated_data:
+            department = self._handle_department(validated_data)
+            instance.department = department
+            # If department was processed, it's already popped from validated_data in _handle_department
+        
+        # Update other fields standard way
+        return super().update(instance, validated_data)
 
 
 class StudentSerializer(serializers.ModelSerializer):
@@ -238,22 +293,28 @@ class StudentSerializer(serializers.ModelSerializer):
     fees_count = serializers.SerializerMethodField()
     profile_photo_url = serializers.SerializerMethodField()
     
-    bus_route = serializers.SerializerMethodField()
-    bus_number = serializers.SerializerMethodField()
+    class_name = serializers.SerializerMethodField()
+    section = serializers.SerializerMethodField()
     awards = serializers.SerializerMethodField()
+    
+    bus_route = serializers.SerializerMethodField()
+    attendance = serializers.SerializerMethodField()
+    grade = serializers.SerializerMethodField()
+    student_classes = serializers.SerializerMethodField()
 
     class Meta:
         model = Student
         fields = [
             'email', 'user', 'school', 'school_id', 'school_name', 'student_id',
             'student_name', 'parent_name', 'date_of_birth', 'gender',
-            'applying_class', 'grade', 'address', 'category', 'admission_number',
+            'applying_class', 'address', 'category', 'admission_number',
             'parent_phone', 'emergency_contact', 'medical_information',
             'blood_group', 'previous_school', 'remarks',
             'profile_photo', 'profile_photo_url',
             'activities', 'leadership', 'achievements', 'participation',
             'total_fee_amount', 'paid_fee_amount', 'due_fee_amount', 'fees_count',
-            'bus_route', 'bus_number', 'awards',
+            'bus_route', 'class_name', 'section', 'awards',
+            'attendance', 'grade', 'student_classes',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['email', 'school_id', 'created_at', 'updated_at', 'user', 'profile_photo_url']
@@ -291,6 +352,24 @@ class StudentSerializer(serializers.ModelSerializer):
             # If no request context, return as-is
             return obj.profile_photo
         return None
+
+    def get_student_classes(self, obj):
+        """Get summarized class info for the student without circular imports"""
+        try:
+            # Safely fetch student_classes (related name from teacher.models.ClassStudent)
+            # We don't import ClassStudent here to avoid circular dependencies
+            classes = []
+            for sc in obj.student_classes.all():
+                classes.append({
+                    'id': sc.id,
+                    'class_id': sc.class_obj.id,
+                    'class_name': sc.class_obj.name,
+                    'section': sc.class_obj.section,
+                    'enrolled_date': sc.enrolled_date
+                })
+            return classes
+        except:
+            return []
     
     def get_total_fee_amount(self, obj):
         from django.db.models import Sum
@@ -321,6 +400,28 @@ class StudentSerializer(serializers.ModelSerializer):
             return obj.management_fees.count()
         except:
             return 0
+
+    def get_class_name(self, obj):
+        """Get class name from latest enrollment"""
+        try:
+            # Use the most recent enrollment
+            enrollment = obj.student_classes.order_by('-enrolled_date').first()
+            if enrollment and enrollment.class_obj:
+                return enrollment.class_obj.name
+            # Fallback to applying_class or section fields if no enrollment
+            return obj.applying_class or obj.section or ""
+        except Exception:
+            return ""
+
+    def get_section(self, obj):
+        """Get section from latest enrollment"""
+        try:
+            enrollment = obj.student_classes.order_by('-enrolled_date').first()
+            if enrollment and enrollment.class_obj:
+                return enrollment.class_obj.section
+            return ""
+        except Exception:
+            return ""
 
     def get_awards(self, obj):
         from .models import Award
@@ -354,6 +455,62 @@ class StudentSerializer(serializers.ModelSerializer):
         except:
             return []
 
+    def get_attendance(self, obj):
+        """Get attendance summary"""
+        try:
+            # Import here to avoid circular import
+            from teacher.models import Attendance
+            
+            total_days = Attendance.objects.filter(student=obj).count()
+            present_days = Attendance.objects.filter(student=obj, status='present').count()
+            
+            if total_days > 0:
+                percentage = (present_days / total_days) * 100
+                return f"{percentage:.1f}%"
+            return "0%"
+        except Exception:
+            return "0%"
+
+    def get_grade(self, obj):
+        """Get grade summary (GPA or average)"""
+        try:
+            # Import here to avoid circular import
+            from teacher.models import Grade
+             # Basic implementation - average of marks obtained
+            grades = Grade.objects.filter(student=obj)
+            if grades.exists():
+                 total_marks = 0
+                 count = 0 
+                 for g in grades:
+                     if g.marks_obtained:
+                         try:
+                             total_marks += float(g.marks_obtained)
+                             count += 1
+                         except: pass
+                 
+                 if count > 0:
+                     avg = total_marks / count
+                     # Convert to GPA scale 4.0 approx logic or just return avg string
+                     if avg >= 90: return "4.0"
+                     if avg >= 80: return "3.5"
+                     if avg >= 70: return "3.0"
+                     if avg >= 60: return "2.5"
+                     return "2.0"
+            return "N/A"
+        except Exception:
+            return "N/A"
+
+
+class NewAdmissionSerializer(SchoolIdMixin, serializers.ModelSerializer):
+    generated_password = serializers.CharField(read_only=True)
+    created_student = StudentSerializer(read_only=True)
+    
+    class Meta:
+        model = NewAdmission
+        fields = [
+            'student_id', 'school_id', 'student_name', 'parent_name',
+            'date_of_birth', 'gender', 'applying_class', 'section',
+
 
 # -------------- FIXED SERIALIZER BELOW -----------------
 class NewAdmissionSerializer(SchoolIdMixin, serializers.ModelSerializer):
@@ -364,7 +521,7 @@ class NewAdmissionSerializer(SchoolIdMixin, serializers.ModelSerializer):
         model = NewAdmission
         fields = [
             'student_id', 'school_id', 'student_name', 'parent_name',
-            'date_of_birth', 'gender', 'applying_class', 'grade',
+            'date_of_birth', 'gender', 'applying_class', 'section',
             'address', 'category', 'status',
             'admission_number', 'email', 'parent_phone', 'emergency_contact',
             'medical_information', 'blood_group', 'previous_school', 'remarks',
@@ -506,7 +663,7 @@ class BusSerializer(SchoolIdMixin, serializers.ModelSerializer):
                     'student_id_string': student_link.student_id_string or '',
                     'student_name': student_link.student_name or '',
                     'student_class': student_link.student_class or '',
-                    'student_grade': student_link.student_grade or '',
+                    'student_section': student_link.student_section or '',
                     'pickup_time': student_link.pickup_time.strftime('%H:%M:%S') if student_link.pickup_time else None,
                     'dropoff_time': student_link.dropoff_time.strftime('%H:%M:%S') if student_link.dropoff_time else None,
                     'bus_stop_name': stop.stop_name,
@@ -577,15 +734,19 @@ class BusSerializer(SchoolIdMixin, serializers.ModelSerializer):
 
 class EventSerializer(SchoolIdMixin, serializers.ModelSerializer):
     """Serializer for Event model"""
+    computed_status = serializers.SerializerMethodField()
     
     class Meta:
         model = Event
         fields = [
-            'id', 'school_id', 'school_name', 'name', 'category', 'date',
-            'time', 'location', 'organizer', 'participants', 'status',
-            'description', 'created_at', 'updated_at'
+            'id', 'school_id', 'school_name', 'name', 'category', 'start_datetime',
+            'end_datetime', 'location', 'organizer', 'participants', 'status',
+            'computed_status', 'description', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'school_id', 'school_name', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'school_id', 'school_name', 'created_at', 'updated_at', 'computed_status']
+    
+    def get_computed_status(self, obj):
+        return obj.computed_status
     
     def update(self, instance, validated_data):
         """Update event instance"""
@@ -679,18 +840,50 @@ class AwardSerializer(SchoolIdMixin, serializers.ModelSerializer):
         instance.save()
         return instance
 
+    def validate_student_ids(self, value):
+        """
+        Validate that all provided student IDs exist and belong to the user's school.
+        """
+        if not value:
+            # If blank is allowed (blank=True in model), just return
+            return value
+            
+        request = self.context.get('request')
+        if not request:
+            return value
+            
+        school_id = get_user_school_id(request.user)
+        # If no school_id and not super_admin, we can't strictly validate scope, 
+        # but usually permissions handle that. We'll proceed if school_id checks out.
+        
+        ids = [s.strip() for s in value.split(',') if s.strip()]
+        
+        for student_id in ids:
+            # Check existence and school scope combined
+            query = Student.objects.filter(student_id=student_id)
+            
+            if school_id:
+                query = query.filter(school__school_id=school_id)
+            
+            if not query.exists():
+                # Provide the specific error message requested
+                raise serializers.ValidationError(f"There is no student on this id: {student_id}")
+                
+        return value
+
+
 
 class ActivitySerializer(SchoolIdMixin, serializers.ModelSerializer):
     """Serializer for Activity model"""
+    
     class Meta:
         model = Activity
         fields = [
-            'id', 'school_id', 'school_name', 'name', 'category', 
-            'instructor', 'max_participants', 'schedule', 'location', 
-            'status', 'start_date', 'end_date', 'description', 
-            'requirements', 'notes', 'created_at'
+            'id', 'school_id', 'school_name', 'name', 'category', 'instructor',
+            'max_participants', 'schedule', 'location', 'status', 'start_date', 'end_date',
+            'description', 'requirements', 'notes', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'school_id', 'school_name', 'created_at']
+        read_only_fields = ['id', 'school_id', 'school_name', 'created_at', 'updated_at']
     
     def update(self, instance, validated_data):
         """Update activity instance"""
@@ -701,24 +894,32 @@ class ActivitySerializer(SchoolIdMixin, serializers.ModelSerializer):
 
 
 class GalleryImageSerializer(serializers.ModelSerializer):
-    """Serializer for GalleryImage"""
+    """Serializer for GalleryImage model"""
     class Meta:
         model = GalleryImage
-        fields = ['id', 'image', 'alt_text']
+        fields = ['id', 'gallery', 'image', 'alt_text', 'created_at']
+        read_only_fields = ['id', 'created_at']
 
 
-class GallerySerializer(SchoolIdMixin, serializers.ModelSerializer):
+class GallerySerializer(serializers.ModelSerializer):
     """Serializer for Gallery model"""
     images = GalleryImageSerializer(many=True, read_only=True)
     
     class Meta:
         model = Gallery
         fields = [
-            'id', 'school_id', 'school_name', 'title', 'category',
+           'id', 'school_id', 'school_name', 'photo_id', 'title', 'category',
             'description', 'date', 'photographer', 'location', 
-            'emoji', 'images', 'created_at'
+            'emoji', 'images', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'school_id', 'school_name', 'created_at']
+        read_only_fields = ['id', 'school_id', 'school_name', 'created_at', 'updated_at']
+
+    def update(self, instance, validated_data):
+        """Update gallery instance"""
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        return instance
 
 
 class BusStopStudentSerializer(serializers.ModelSerializer):

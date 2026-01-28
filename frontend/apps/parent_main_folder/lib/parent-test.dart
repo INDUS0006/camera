@@ -23,7 +23,9 @@ class ParentPortalApp extends StatelessWidget {
 }
 
 class TestManagementPage extends StatelessWidget {
-  const TestManagementPage({super.key});
+  final String? studentId;
+
+  const TestManagementPage({super.key, this.studentId});
 
   // --- Mock Data (Unchanged) ---
   static final mockTests = [
@@ -170,16 +172,7 @@ class TestManagementPage extends StatelessWidget {
         ),
         centerTitle: false,
 
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: () => _showAction(context, "Data Refreshed!"),
-          ),
-          IconButton(
-            icon: const Icon(Icons.person, color: Colors.white),
-            onPressed: () => _showAction(context, "Profile Page (Simulated)"),
-          ),
-        ],
+        actions: const [],
       ),
 
       body: SingleChildScrollView(
@@ -588,4 +581,3 @@ extension on Color {
     return hsl.withLightness(newLightness).toColor();
   }
 }
-

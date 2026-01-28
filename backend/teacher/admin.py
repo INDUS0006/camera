@@ -4,7 +4,7 @@ Admin configuration for teacher app
 from django.contrib import admin
 from .models import (
     Class, ClassStudent, Attendance, Assignment,
-    Exam, Grade, Timetable, StudyMaterial
+    Exam, Grade, Timetable, StudyMaterial, Project, StudentProject, Task
 )
 
 
@@ -31,9 +31,9 @@ class AttendanceAdmin(admin.ModelAdmin):
 
 @admin.register(Assignment)
 class AssignmentAdmin(admin.ModelAdmin):
-    list_display = ['title', 'class_obj', 'teacher', 'due_date', 'created_at']
-    list_filter = ['teacher', 'due_date', 'created_at']
-    search_fields = ['title', 'description']
+    list_display = ['title', 'subject', 'assignment_type', 'class_obj', 'teacher', 'due_date', 'total_marks', 'created_at']
+    list_filter = ['assignment_type', 'teacher', 'due_date', 'created_at']
+    search_fields = ['title', 'description', 'instructions', 'subject']
 
 
 @admin.register(Exam)
@@ -62,4 +62,25 @@ class StudyMaterialAdmin(admin.ModelAdmin):
     list_display = ['title', 'class_obj', 'teacher', 'created_at']
     list_filter = ['teacher', 'created_at']
     search_fields = ['title', 'description']
+
+
+@admin.register(Project)
+class ProjectAdmin(admin.ModelAdmin):
+    list_display = ['title', 'class_obj', 'teacher', 'due_date', 'created_at']
+    list_filter = ['teacher', 'due_date', 'created_at']
+    search_fields = ['title', 'description']
+
+
+@admin.register(StudentProject)
+class StudentProjectAdmin(admin.ModelAdmin):
+    list_display = ['project', 'student', 'status', 'progress', 'grade', 'submission_date']
+    list_filter = ['status', 'submission_date']
+    search_fields = ['student__user__username', 'project__title']
+
+
+@admin.register(Task)
+class TaskAdmin(admin.ModelAdmin):
+    list_display = ['title', 'class_obj', 'teacher', 'category', 'priority', 'due_date']
+    list_filter = ['category', 'priority', 'due_date', 'teacher']
+    search_fields = ['title', 'description', 'subject']
 

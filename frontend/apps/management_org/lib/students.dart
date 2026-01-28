@@ -55,7 +55,7 @@ class Student {
   final int id;
   final String name;
   final String studentClass;
-  final String grade;
+  final String section;
   final String bloodGroup;
   final String initials;
   final String parentsName;
@@ -80,7 +80,7 @@ class Student {
     required this.id,
     required this.name,
     required this.studentClass,
-    required this.grade,
+    required this.section,
     required this.bloodGroup,
     required this.initials,
     required this.parentsName,
@@ -136,7 +136,7 @@ class Student {
       id: json['id'] as int? ?? 0,
       name: fullName.isNotEmpty ? fullName : json['student_name'] as String? ?? 'Unknown Student',
       studentClass: json['applying_class'] as String? ?? json['class_name'] as String? ?? '',
-      grade: json['grade'] as String? ?? '',
+      section: json['section'] as String? ?? '',
       bloodGroup: json['blood_group'] as String? ?? '',
       initials: _getInitials(
         firstName.isNotEmpty ? firstName : (json['student_name'] as String? ?? '').split(' ').first,
@@ -267,6 +267,9 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
     });
   }
 
+  // Check if user has edit permissions (Financial users are read-only)
+  bool get _canEdit => ApiService().userRole != 'financial';
+
   String get _feesPaid {
     final total = _students.fold(0, (sum, s) {
       final paidStr = s.fees.paid.replaceAll('₹', '').replaceAll(',', '');
@@ -356,24 +359,26 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF667EEA),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                      if (_canEdit) ...[
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF667EEA),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 12,
+                            ),
                           ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 12,
-                          ),
+                          onPressed: () {
+                            _editStudent(student);
+                          },
+                          child: const Text('Edit Profile'),
                         ),
-                        onPressed: () {
-                          _editStudent(student);
-                        },
-                        child: const Text('Edit Profile'),
-                      ),
-                      const SizedBox(width: 10),
+                        const SizedBox(width: 10),
+                      ],
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF6C757D),
@@ -466,8 +471,8 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
         ),
         const SizedBox(height: 5),
         Text(
-          student.grade.isNotEmpty 
-            ? '${student.studentClass} • Grade ${student.grade}'
+          student.section.isNotEmpty 
+            ? '${student.studentClass} • Section ${student.section}'
             : student.studentClass,
           style: const TextStyle(color: Color(0xFF666666)),
         ),
@@ -497,7 +502,14 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
               icon: Icons.emoji_events,
               label: "Awards",
               count: student.awards.length.toString(),
-              color: const Color(0xFFF2994A), // Richer Gold/Orange for visibility
+              color: const Color(0xFFFFD700), // Gold
+            ),
+            const SizedBox(width: 12),
+            _buildStatBadge(
+              icon: Icons.stars,
+              label: "Achievements",
+              count: _getAchievementCount(student),
+              color: const Color(0xFF667EEA),
             ),
           ],
         ),
@@ -505,6 +517,14 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
     );
   }
 
+  String _getAchievementCount(Student student) {
+    // Achievements in Extracurricular is a string. 
+    // We can count items if they are comma separated or just return a mock if empty.
+    if (student.extracurricular.achievements.isEmpty || student.extracurricular.achievements == 'None') {
+      return "0";
+    }
+    return student.extracurricular.achievements.split(',').length.toString();
+  }
 
   Widget _buildStatBadge({
     required IconData icon,
@@ -531,7 +551,7 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  color: color.withValues(alpha: 1.0), // Darker text for visibility
+                  color: color,
                 ),
               ),
             ],
@@ -551,148 +571,82 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
   }
 
   Widget _buildProfileDetails(Student student) {
-    // Sort awards by date descending (latest first)
-    final sortedAwards = List<Map<String, dynamic>>.from(student.awards);
-    if (sortedAwards.isNotEmpty) {
-      sortedAwards.sort((a, b) {
-        // Primary sort: Date descending
-        final dateAStr = a['date']?.toString() ?? '';
-        final dateBStr = b['date']?.toString() ?? '';
-        final dateA = DateTime.tryParse(dateAStr) ?? DateTime(1900);
-        final dateB = DateTime.tryParse(dateBStr) ?? DateTime(1900);
-        
-        final dateCompare = dateB.compareTo(dateA);
-        if (dateCompare != 0) return dateCompare;
-
-        // Secondary sort: ID descending (newest first for same date)
-        final idA = int.tryParse(a['id']?.toString() ?? '0') ?? 0;
-        final idB = int.tryParse(b['id']?.toString() ?? '0') ?? 0;
-        return idB.compareTo(idA);
-      });
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < 600;
-        final spacing = 16.0;
-        final columnCount = isCompact ? 1 : 2;
-        final itemWidth = (constraints.maxWidth - (spacing * (columnCount - 1))) / columnCount;
-
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
-          children: [
-            SizedBox(
-              width: itemWidth,
-              child: _DetailCard(
-                title: 'Academic Information',
-                items: [
-                  'Class: ${student.studentClass}',
-                  if (student.grade.isNotEmpty) 'Grade: ${student.grade}',
-                  'Student ID: ${student.studentId.isNotEmpty ? student.studentId : "N/A"}',
-                  if (student.admissionDate.isNotEmpty) 'Admission Date: ${student.admissionDate}',
-                ],
-              ),
-            ),
-            SizedBox(
-              width: itemWidth,
-              child: _DetailCard(
-                title: 'Contact Information',
-                items: [
-                  'Email: ${student.email}',
-                  'Phone: ${student.contact}',
-                  'Address: ${student.address}',
-                ],
-              ),
-            ),
-            SizedBox(
-              width: itemWidth,
-              child: _DetailCard(
-                title: 'Parent Information',
-                items: [
-                  'Parents: ${student.parentsName}',
-                  'Emergency Contact: ${student.emergencyContact}',
-                ],
-              ),
-            ),
-            SizedBox(
-              width: itemWidth,
-              child: _DetailCard(
-                title: 'Additional Details',
-                items: [
-                  'Blood Group: ${student.bloodGroup}',
-                  if (student.busNumber.isNotEmpty || student.busRoute.isNotEmpty)
-                    TextSpan(
-                      children: [
-                        const TextSpan(text: 'Bus Number & Route: '),
-                        TextSpan(
-                          text: student.busNumber,
-                          style: const TextStyle(color: Color(0xFFF2994A), fontWeight: FontWeight.bold),
-                        ),
-                        if (student.busRoute.isNotEmpty) ...[
-                          TextSpan(text: student.busNumber.isNotEmpty ? ' | ' : ''),
-                          TextSpan(text: student.busRoute),
-                        ],
-                      ],
-                    ),
-                  'Attendance: ${student.attendance}%',
-                ],
-              ),
-            ),
-            SizedBox(
-              width: itemWidth,
-              child: _DetailCard(title: 'Medical Information', items: [student.medicalInfo]),
-            ),
-            SizedBox(
-              width: itemWidth,
-              child: _DetailCard(
-                title: 'Academics',
-                items: [
-                  'Overall Score: ${student.academics.overallScore}',
-                  'Subjects: ${student.academics.subjects}',
-                  'Performance: ${student.academics.performance}',
-                  'Last Exam: ${student.academics.lastExam}',
-                ],
-              ),
-            ),
-            SizedBox(
-              width: itemWidth,
-              child: _DetailCard(
-                title: 'Extracurricular Activities',
-                items: [
-                  'Activities: ${student.extracurricular.activities}',
-                  'Leadership: ${student.extracurricular.leadership}',
-                  'Achievements: ${student.extracurricular.achievements}',
-                  'Participation: ${student.extracurricular.participation}',
-                ],
-              ),
-            ),
-            SizedBox(
-              width: itemWidth,
-              child: _DetailCard(
-                title: 'Fees Information',
-                items: [
-                  'Total Fees: ${student.fees.total}',
-                  'Paid Amount: ${student.fees.paid}',
-                  'Due Amount: ${student.fees.due}',
-                  'Payment Status: ${student.fees.status}',
-                ],
-              ),
-            ),
-            if (sortedAwards.isNotEmpty)
-              SizedBox(
-                width: itemWidth,
-                child: _DetailCard(
-                  title: 'Awards & Achievements',
-                  showNumbers: true,
-                  items: sortedAwards.map((award) =>
-                    '${award['title']} (${award['level']})\n${award['category']} • ${award['date'] != null ? award['date'].toString().split(' ')[0] : ''}'
-                  ).toList(),
-                ),
-              ),
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      crossAxisSpacing: 16,
+      mainAxisSpacing: 16,
+      childAspectRatio: 0.85,
+      children: [
+        _DetailCard(
+          title: 'Academic Information',
+          items: [
+            'Class: ${student.studentClass}',
+            if (student.section.isNotEmpty) 'Section: ${student.section}',
+            'Student ID: ${student.studentId.isNotEmpty ? student.studentId : "N/A"}',
+            if (student.admissionDate.isNotEmpty) 'Admission Date: ${student.admissionDate}',
           ],
-        );
-      },
+        ),
+        _DetailCard(
+          title: 'Contact Information',
+          items: [
+            'Email: ${student.email}',
+            'Phone: ${student.contact}',
+            'Address: ${student.address}',
+          ],
+        ),
+        _DetailCard(
+          title: 'Parent Information',
+          items: [
+            'Parents: ${student.parentsName}',
+            'Emergency Contact: ${student.emergencyContact}',
+          ],
+        ),
+        _DetailCard(
+          title: 'Additional Details',
+          items: [
+            'Blood Group: ${student.bloodGroup}',
+            'Bus Route: ${student.busRoute}',
+            'Attendance: ${student.attendance}%',
+          ],
+        ),
+        _DetailCard(title: 'Medical Information', items: [student.medicalInfo]),
+        _DetailCard(
+          title: 'Academics',
+          items: [
+            'Overall Score: ${student.academics.overallScore}',
+            'Subjects: ${student.academics.subjects}',
+            'Performance: ${student.academics.performance}',
+            'Last Exam: ${student.academics.lastExam}',
+          ],
+        ),
+        _DetailCard(
+          title: 'Extracurricular Activities',
+          items: [
+            'Activities: ${student.extracurricular.activities}',
+            'Leadership: ${student.extracurricular.leadership}',
+            'Achievements: ${student.extracurricular.achievements}',
+            'Participation: ${student.extracurricular.participation}',
+          ],
+        ),
+        _DetailCard(
+          title: 'Fees Information',
+          items: [
+            'Total Fees: ${student.fees.total}',
+            'Paid Amount: ${student.fees.paid}',
+            'Due Amount: ${student.fees.due}',
+            'Payment Status: ${student.fees.status}',
+          ],
+        ),
+        if (student.awards.isNotEmpty)
+          _DetailCard(
+            title: 'Awards & Achievements',
+            items: student.awards.map((award) =>
+              '${award['title']} (${award['level']})\n${award['category']} • ${award['date'] != null ? award['date'].toString().split(' ')[0] : ''}'
+            ).toList(),
+          ),
+      ],
     );
   }
 
@@ -1046,47 +1000,48 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
                   ),
                 ),
                 SizedBox(width: isMobile ? 0 : 20, height: isMobile ? 15 : 0),
-                InkWell(
-                  onTap: _addStudent,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    width: isMobile ? double.infinity : null,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                      horizontal: 24,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF51CF66), Color(0xFF40C057)],
+                if (_canEdit)
+                  InkWell(
+                    onTap: _addStudent,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: isMobile ? double.infinity : null,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 24,
                       ),
-                      borderRadius: BorderRadius.circular(10),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(
-                            0xFF51CF66,
-                          ).withValues(alpha: 0.25),
-                          blurRadius: 15,
-                          offset: const Offset(0, 8),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF51CF66), Color(0xFF40C057)],
                         ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
-                        Icon(Icons.add, color: Colors.white),
-                        SizedBox(width: 8),
-                        Text(
-                          'Add New Student',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 16,
+                        borderRadius: BorderRadius.circular(10),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(
+                              0xFF51CF66,
+                            ).withValues(alpha: 0.25),
+                            blurRadius: 15,
+                            offset: const Offset(0, 8),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          Icon(Icons.add, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text(
+                            'Add New Student',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1146,49 +1101,6 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> {
           ),
           borderRadius: BorderRadius.circular(8),
           boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF495057).withValues(alpha: 0.3),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: const Row(
-          children: [
-            Icon(Icons.arrow_back, size: 16, color: Colors.white),
-            SizedBox(width: 8),
-            Text(
-              'Back to Dashboard',
-              style: TextStyle(color: Colors.white, fontSize: 14),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StudentCardWithHover extends StatefulWidget {
-  final Student student;
-  final VoidCallback onView;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  const _StudentCardWithHover({
-    required this.student,
-    required this.onView,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  @override
-  State<_StudentCardWithHover> createState() => _StudentCardWithHoverState();
-}
-
-class _StudentCardWithHoverState extends State<_StudentCardWithHover> {
-  bool _isHovered = false;
-
-  @override
   Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1231,7 +1143,6 @@ class _StudentCardWithHoverState extends State<_StudentCardWithHover> {
                                     gradient: LinearGradient(
                                       colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
                                     ),
-                                  ),
                                   child: Center(
                                     child: Text(
                                       widget.student.initials,
@@ -1274,8 +1185,8 @@ class _StudentCardWithHoverState extends State<_StudentCardWithHover> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          widget.student.grade.isNotEmpty
-                            ? '${widget.student.studentClass} • Grade ${widget.student.grade} • Student ID: ${widget.student.studentId}'
+                          widget.student.section.isNotEmpty
+                            ? '${widget.student.studentClass} • Section ${widget.student.section} • Student ID: ${widget.student.studentId}'
                             : '${widget.student.studentClass} • Student ID: ${widget.student.studentId}',
                           style: const TextStyle(
                             fontSize: 13,
@@ -1339,23 +1250,25 @@ class _StudentCardWithHoverState extends State<_StudentCardWithHover> {
                       onTap: widget.onView,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _GradientButton(
-                      label: 'Edit',
-                      colors: const [Color(0xFFFFD93D), Color(0xFFFCC419)],
-                      textColor: const Color(0xFF333333),
-                      onTap: widget.onEdit,
+                  if (ApiService().userRole != 'financial') ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _GradientButton(
+                        label: 'Edit',
+                        colors: const [Color(0xFFFFD93D), Color(0xFFFCC419)],
+                        textColor: const Color(0xFF333333),
+                        onTap: widget.onEdit,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _GradientButton(
-                      label: 'Delete',
-                      colors: const [Color(0xFFFF6B6B), Color(0xFFEE5A52)],
-                      onTap: widget.onDelete,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _GradientButton(
+                        label: 'Delete',
+                        colors: const [Color(0xFFFF6B6B), Color(0xFFEE5A52)],
+                        onTap: widget.onDelete,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ],
@@ -1563,14 +1476,9 @@ class _GradientButton extends StatelessWidget {
 
 class _DetailCard extends StatelessWidget {
   final String title;
-  final List<dynamic> items;
-  final bool showNumbers;
+  final List<String> items;
 
-  const _DetailCard({
-    required this.title, 
-    required this.items,
-    this.showNumbers = false,
-  });
+  const _DetailCard({required this.title, required this.items});
 
   @override
   Widget build(BuildContext context) {
@@ -1592,54 +1500,24 @@ class _DetailCard extends StatelessWidget {
               letterSpacing: 1,
             ),
           ),
-          const SizedBox(height: 10),
-          ...items.asMap().entries.map(
-            (entry) {
-              final idx = entry.key;
-              final item = entry.value;
-              return Padding(
-                padding: EdgeInsets.only(bottom: showNumbers ? 12 : 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (showNumbers) ...[
-                      Container(
-                        width: 22,
-                        margin: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          '${idx + 1}.',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF667EEA),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Expanded(
-                      child: Text.rich(
-                        item is InlineSpan 
-                          ? item 
-                          : TextSpan(text: item.toString()),
-                        maxLines: 5,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: showNumbers ? 15 : 16,
-                          fontWeight: showNumbers ? FontWeight.w500 : FontWeight.w600,
-                          color: const Color(0xFF333333),
-                          height: 1.3,
-                        ),
-                      ),
-                    ),
-                  ],
+          const SizedBox(height: 6),
+          ...items.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Text(
+                item,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF333333),
                 ),
-              );
-            },
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 }
-

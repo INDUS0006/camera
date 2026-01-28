@@ -8,6 +8,7 @@ import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
 import 'widgets/school_profile_header.dart';
 import 'widgets/management_sidebar.dart';
+import 'package:main_login/main.dart' as main_login;
 
 enum FeeStatus { paid, pending, overdue }
 
@@ -35,7 +36,7 @@ class FeeRecord {
   final String studentName;
   final String applyingClass;
   final String feeType;
-  final String grade;
+  final String section;
   final double totalAmount;
   final String frequency;
   final DateTime dueDate;
@@ -55,7 +56,7 @@ class FeeRecord {
     required this.studentName,
     required this.applyingClass,
     required this.feeType,
-    required this.grade,
+    required this.section,
     required this.totalAmount,
     required this.frequency,
     required this.dueDate,
@@ -72,7 +73,7 @@ class FeeRecord {
 
   String get typeLabel => feeType.replaceAll('-', ' ').toUpperCase();
   String get classLabel => applyingClass.replaceAll('-', ' ').toUpperCase();
-  String get gradeLabel => grade.replaceAll('-', ' ').toUpperCase();
+  String get sectionLabel => section.replaceAll('-', ' ').toUpperCase();
   String get frequencyLabel => frequency.replaceAll('-', ' ').toUpperCase();
 }
 
@@ -100,10 +101,16 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
   final _lateFeeController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _searchController = TextEditingController(); // Controller for search field
+  
+  String? _selectedSearchClass; // Selected class for filter
+  String? _selectedSearchSection; // Selected section for filter
+
+  final List<String> _classOptions = List.generate(10, (index) => 'Class ${index + 1}');
+  final List<String> _sectionOptions = ['A', 'B', 'C'];
 
   String? _newFeeType;
   String? _newFrequency;
-  String? _selectedGrade;
+  String? _selectedSection;
   DateTime? _newDueDate;
   
   String? _selectedStudentIdForFilter; // For filtering displayed fees
@@ -213,7 +220,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
     
     // Clear all state variables and force UI update
     setState(() {
-      _selectedGrade = null;
+      _selectedSection = null;
       _studentEmail = null;
       _newFeeType = null;
       _newFrequency = null;
@@ -242,7 +249,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
       setState(() {
         _studentNameController.clear();
         _classController.clear();
-        _selectedGrade = null;
+        _selectedSection = null;
         _studentEmail = null;
       });
     }
@@ -269,7 +276,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
             setState(() {
             _studentNameController.text = admission['student_name'] ?? '';
             _classController.text = admission['applying_class'] ?? '';
-            _selectedGrade = admission['grade'];
+            _selectedSection = admission['section'];
               _studentEmail = admission['email'];
             });
           }
@@ -301,7 +308,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
           setState(() {
                 _studentNameController.text = s['student_name'] ?? '';
                 _classController.text = s['applying_class'] ?? '';
-                _selectedGrade = s['grade'];
+                _selectedSection = s['section'];
                 _studentEmail = s['email'];
           });
             }
@@ -725,7 +732,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
                        (json['student'] is Map ? json['student']['applying_class']?.toString() : null) ?? 
                        '',
         feeType: json['fee_type']?.toString() ?? 'tuition',
-        grade: json['grade']?.toString() ?? '',
+        section: json['section']?.toString() ?? '',
         totalAmount: totalAmt,
         frequency: json['frequency']?.toString() ?? 'monthly',
         dueDate: dueDate ?? DateTime.now(),
@@ -754,7 +761,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
     return {
       if (fee.studentId != null) 'student': fee.studentId,
       'fee_type': fee.feeType,
-      'grade': fee.grade,
+      'section': fee.section,
       'total_amount': fee.totalAmount.toString(),
       'frequency': fee.frequency,
       'due_date': DateFormat('yyyy-MM-dd').format(fee.dueDate),
@@ -769,17 +776,52 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
 
   void _filterFees() {
     setState(() {
-      if (_searchQuery.isEmpty) {
-        // Show all records if search is empty
-        _visibleFees = List<FeeRecord>.from(_allFees);
-      } else {
       _visibleFees = _allFees.where((fee) {
           final query = _searchQuery.toLowerCase();
+          final classQuery = _selectedSearchClass?.toLowerCase() ?? '';
+          final sectionQuery = _selectedSearchSection?.toLowerCase() ?? '';
+
           // Search by name or student ID
-          return fee.studentName.toLowerCase().contains(query) ||
+          bool matchesSearch = query.isEmpty ||
+              fee.studentName.toLowerCase().contains(query) ||
               (fee.studentId != null && fee.studentId!.toLowerCase().contains(query));
+              
+          // Search by Class - robust matching
+          bool matchesClass = classQuery.isEmpty;
+          if (!matchesClass) {
+            // Extract numbers for comparison (handles "Class 1", "1", "Class-1" etc)
+            final classDigits = classQuery.replaceAll(RegExp(r'[^0-9]'), '');
+            final feeClassDigits = fee.applyingClass.toString().replaceAll(RegExp(r'[^0-9]'), '');
+            
+            if (classDigits.isNotEmpty && feeClassDigits.isNotEmpty) {
+              // Exact number match (avoids "1" matching "10")
+              matchesClass = feeClassDigits == classDigits;
+            } else {
+              // Fallback to text text search if no digits found
+               matchesClass = fee.applyingClass.toLowerCase().contains(classQuery);
+            }
+          }
+              
+          // Search by Section - robust matching
+          bool matchesSection = sectionQuery.isEmpty;
+          if (!matchesSection) {
+             // Handle "A" vs "Section A" vs "10A"
+             final sectionLetter = sectionQuery.replaceAll(RegExp(r'[^a-zA-Z]'), '');
+             final feeSectionLetter = fee.section.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+             
+             // If we have just a letter like 'A', look for it specifically
+             if (sectionLetter.isNotEmpty && feeSectionLetter.isNotEmpty) {
+                // Check if the fee grade *ends with* the section letter (common for '10A')
+                // OR if it equals it exactly
+                matchesSection = feeSectionLetter == sectionLetter || 
+                                 fee.section.toLowerCase().endsWith(sectionQuery);
+             } else {
+                matchesSection = fee.section.toLowerCase().contains(sectionQuery);
+             }
+          }
+
+          return matchesSearch && matchesClass && matchesSection;
       }).toList();
-      }
     });
   }
 
@@ -817,9 +859,9 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
       return;
     }
 
-    // Find the Student email (primary key) and fetch grade
+    // Find the Student email (primary key) and fetch section
     String? studentEmail;
-    String? gradeFromAdmission;
+    String? sectionFromAdmission;
     
     // Use stored email if available
     if (_studentEmail != null && _studentEmail!.isNotEmpty) {
@@ -847,8 +889,8 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
           if (student != null) {
             studentEmail = student['email']?.toString();
             // If grade is empty in form, try to get from student
-            if ((_selectedGrade == null || _selectedGrade!.isEmpty) && student['grade'] != null) {
-              gradeFromAdmission = student['grade']?.toString();
+            if ((_selectedSection == null || _selectedSection!.isEmpty) && student['section'] != null) {
+              sectionFromAdmission = student['section']?.toString();
             }
           }
         }
@@ -875,9 +917,9 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
             
             if (admissions.isNotEmpty) {
               final admission = admissions.first as Map<String, dynamic>;
-              // Get grade from admission if not already set
-              if ((_selectedGrade == null || _selectedGrade!.isEmpty) && admission['grade'] != null) {
-                gradeFromAdmission = admission['grade']?.toString();
+              // Get section from admission if not already set
+              if ((_selectedSection == null || _selectedSection!.isEmpty) && admission['section'] != null) {
+                sectionFromAdmission = admission['section']?.toString();
               }
               studentEmail = admission['email']?.toString();
             }
@@ -899,10 +941,10 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
       return;
     }
     
-    // Update grade dropdown if grade was found and form field is empty
-    if (gradeFromAdmission != null && gradeFromAdmission.isNotEmpty && (_selectedGrade == null || _selectedGrade!.isEmpty)) {
+    // Update section dropdown if section was found and form field is empty
+    if (sectionFromAdmission != null && sectionFromAdmission.isNotEmpty && (_selectedSection == null || _selectedSection!.isEmpty)) {
       setState(() {
-        _selectedGrade = gradeFromAdmission;
+        _selectedSection = sectionFromAdmission;
       });
     }
 
@@ -1105,7 +1147,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
     final feeData = {
       'student': studentEmail, // Student email (primary key) for ForeignKey
       'fee_type': _newFeeType!,
-      'grade': _selectedGrade ?? '',
+      'section': _selectedSection ?? '',
       'total_amount': totalAmountValue,
       'frequency': _newFrequency!,
       'due_date': DateFormat('yyyy-MM-dd').format(_newDueDate!),
@@ -1454,10 +1496,25 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
                             showMenuButton: !showSidebar,
                             onMenuTap: () =>
                                 _scaffoldKey.currentState?.openDrawer(),
-                            onBackToDashboard: () => Navigator.pushReplacement(
-                                          context,
-                              MaterialPageRoute(builder: (_) => DashboardPage()),
-                                    ),
+                            onBackToDashboard: () {
+                              Navigator.pushReplacement(
+                                context,
+                                MaterialPageRoute(builder: (_) => const DashboardPage()),
+                              );
+                            },
+                            onLogout: () async {
+                              // Standard logout logic
+                              await ApiService().setAuthToken(null);
+                              await ApiService().setRefreshToken(null);
+                              await ApiService().setUserRole(null);
+                              
+                              if (context.mounted) {
+                                Navigator.of(context).pushAndRemoveUntil(
+                                  MaterialPageRoute(builder: (_) => const main_login.LoginScreen()),
+                                  (route) => false,
+                                );
+                              }
+                            },
                           ),
                           const SizedBox(height: 24),
                           // Stat Cards Overview
@@ -1479,8 +1536,8 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
                                       studentIdController: _studentIdController,
                                       studentNameController: _studentNameController,
                                       classController: _classController,
-                                      selectedGrade: _selectedGrade,
-                                      onGradeChanged: (value) => setState(() => _selectedGrade = value),
+                                      selectedSection: _selectedSection,
+                                      onSectionChanged: (value) => setState(() => _selectedSection = value),
                                       totalAmountController: _totalAmountController,
                                       lateFeeController: _lateFeeController,
                                       descriptionController: _descriptionController,
@@ -1519,7 +1576,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
                                           setState(() {
                                             _studentNameController.clear();
                                             _classController.clear();
-                                            _selectedGrade = null;
+                                            _selectedSection = null;
                                           });
                                         }
                                       },
@@ -1544,6 +1601,22 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
                                     child: _SearchFilterSection(
                                       searchQuery: _searchQuery,
                                       searchController: _searchController,
+                                      selectedClass: _selectedSearchClass,
+                                      selectedSection: _selectedSearchSection,
+                                      classOptions: _classOptions,
+                                      sectionOptions: _sectionOptions,
+                                      onClassChanged: (value) {
+                                        setState(() {
+                                          _selectedSearchClass = value;
+                                        });
+                                        _filterFees();
+                                      },
+                                      onSectionChanged: (value) {
+                                        setState(() {
+                                          _selectedSearchSection = value;
+                                        });
+                                        _filterFees();
+                                      },
                                       onSearchChanged: (value) async {
                                         setState(() {
                                           _searchQuery = value;
@@ -2150,7 +2223,7 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -2163,9 +2236,7 @@ class _StatCard extends StatelessWidget {
           ),
         ],
       ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
@@ -2200,22 +2271,19 @@ class _StatCard extends StatelessWidget {
           ),
         ],
       ),
-      ),
     );
   }
-}
-
-
-
 class _Header extends StatelessWidget {
   final bool showMenuButton;
   final VoidCallback? onMenuTap;
   final VoidCallback onBackToDashboard;
+  final VoidCallback? onLogout;
 
   const _Header({
     required this.showMenuButton,
     this.onMenuTap,
     required this.onBackToDashboard,
+    this.onLogout,
   });
 
   @override
@@ -2257,6 +2325,30 @@ class _Header extends StatelessWidget {
             children: [
               SchoolProfileHeader(apiService: ApiService()),
               const SizedBox(width: 15),
+
+// Add logout button to header
+              const SizedBox(width: 15),
+              ElevatedButton(
+                onPressed: onLogout,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC3545), // Red
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  elevation: 2, // Subtle shadow
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.logout, color: Colors.white),
+                    SizedBox(width: 8),
+                    Text('Logout'),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 15),
               ElevatedButton(
                 onPressed: onBackToDashboard,
                 style: ElevatedButton.styleFrom(
@@ -2290,8 +2382,8 @@ class _AddFeeSection extends StatelessWidget {
   final TextEditingController studentIdController;
   final TextEditingController studentNameController;
   final TextEditingController classController;
-  final String? selectedGrade;
-  final ValueChanged<String?> onGradeChanged;
+  final String? selectedSection;
+  final ValueChanged<String?> onSectionChanged;
   final TextEditingController totalAmountController;
   final TextEditingController lateFeeController;
   final TextEditingController descriptionController;
@@ -2310,8 +2402,8 @@ class _AddFeeSection extends StatelessWidget {
     required this.studentIdController,
     required this.studentNameController,
     required this.classController,
-    required this.selectedGrade,
-    required this.onGradeChanged,
+    required this.selectedSection,
+    required this.onSectionChanged,
     required this.totalAmountController,
     required this.lateFeeController,
     required this.descriptionController,
@@ -2432,9 +2524,9 @@ class _AddFeeSection extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             DropdownButtonFormField<String>(
-              value: selectedGrade,
+              value: selectedSection,
               decoration: InputDecoration(
-                labelText: 'Grade',
+                labelText: 'Section',
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -2449,7 +2541,7 @@ class _AddFeeSection extends StatelessWidget {
                 DropdownMenuItem(value: 'D', child: Text('D')),
               ],
               onChanged: null, // Read-only - grade is set from student data
-              disabledHint: selectedGrade != null ? Text(selectedGrade!) : const Text('Grade will be set after searching'),
+              disabledHint: selectedSection != null ? Text(selectedSection!) : const Text('Section will be set after searching'),
               validator: (value) =>
                   value == null ? 'Please search for a student first' : null,
             ),
@@ -2608,6 +2700,12 @@ class _AddFeeSection extends StatelessWidget {
 class _SearchFilterSection extends StatelessWidget {
   final String searchQuery;
   final TextEditingController searchController;
+  final String? selectedClass;
+  final String? selectedSection;
+  final List<String> classOptions;
+  final List<String> sectionOptions;
+  final ValueChanged<String?> onClassChanged;
+  final ValueChanged<String?> onSectionChanged;
   final ValueChanged<String> onSearchChanged;
   final List<FeeRecord> fees;
   final ValueChanged<FeeRecord> onMarkPaid;
@@ -2624,6 +2722,12 @@ class _SearchFilterSection extends StatelessWidget {
   const _SearchFilterSection({
     required this.searchQuery,
     required this.searchController,
+    required this.selectedClass,
+    required this.selectedSection,
+    required this.classOptions,
+    required this.sectionOptions,
+    required this.onClassChanged,
+    required this.onSectionChanged,
     required this.onSearchChanged,
     required this.fees,
     required this.onMarkPaid,
@@ -2673,6 +2777,7 @@ class _SearchFilterSection extends StatelessWidget {
           Row(
             children: [
               Expanded(
+                flex: 2,
                 child: TextField(
                   controller: searchController,
                   decoration: InputDecoration(
@@ -2682,6 +2787,58 @@ class _SearchFilterSection extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 1,
+                child: DropdownButtonFormField<String>(
+                  value: selectedClass,
+                  decoration: InputDecoration(
+                    labelText: 'Class',
+                    prefixIcon: const Icon(Icons.class_),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: '',
+                      child: Text('All'),
+                    ),
+                    ...classOptions.map((c) => DropdownMenuItem(
+                      value: c,
+                      child: Text(c),
+                    )),
+                  ],
+                  onChanged: onClassChanged,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 1,
+                child: DropdownButtonFormField<String>(
+                  value: selectedSection,
+                  decoration: InputDecoration(
+                    labelText: 'Section',
+                    prefixIcon: const Icon(Icons.grade),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: '',
+                      child: Text('All'),
+                    ),
+                    ...sectionOptions.map((s) => DropdownMenuItem(
+                      value: s,
+                      child: Text(s),
+                    )),
+                  ],
+                  onChanged: onSectionChanged,
                 ),
               ),
               const SizedBox(width: 12),
@@ -2732,8 +2889,97 @@ class _SearchFilterSection extends StatelessWidget {
                 ),
               ),
             )
-          else if (searchQuery.trim().isNotEmpty && !isLoadingSummary)
-            // Show "No student data" message when search query entered but not found
+          else if (fees.isNotEmpty)
+            Container(
+              constraints: const BoxConstraints(maxHeight: 600),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: fees.length,
+                itemBuilder: (context, index) {
+                  final fee = fees[index];
+                  return Card(
+                    elevation: 2,
+                    margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      horizontalTitleGap: 16,
+                      leading: CircleAvatar(
+                        backgroundColor: const Color(0xFF667EEA).withValues(alpha: 0.1),
+                        child: Text(
+                          fee.studentName.isNotEmpty ? fee.studentName[0].toUpperCase() : '?',
+                          style: const TextStyle(color: Color(0xFF667EEA), fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      title: Text(
+                        fee.studentName,
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                      ),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.class_, size: 14, color: Colors.grey[600]),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${fee.applyingClass}  •  Section ${fee.section}',
+                                  style: TextStyle(color: Colors.grey[700]),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Icon(Icons.attach_money, size: 14, color: Colors.grey[600]),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Due: ₹${fee.dueAmount}',
+                                  style: TextStyle(
+                                    color: fee.dueAmount > 0 ? Colors.red[700] : Colors.green[700],
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      trailing: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: fee.status == FeeStatus.paid 
+                              ? Colors.green.withValues(alpha: 0.1) 
+                              : Colors.orange.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: fee.status == FeeStatus.paid 
+                                ? Colors.green.withValues(alpha: 0.5) 
+                                : Colors.orange.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: Text(
+                          fee.status.name.toUpperCase(),
+                          style: TextStyle(
+                            color: fee.status == FeeStatus.paid ? Colors.green : Colors.orange,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      onTap: () {
+                         // Trigger search to show the detail view
+                         onSearchChanged(fee.studentId ?? fee.studentName);
+                      },
+                    ),
+                  );
+                },
+              ),
+            )
+          else
+            // Show "No student data" message when no fees found
             Center(
               child: Padding(
                 padding: const EdgeInsets.all(32.0),
@@ -2756,7 +3002,7 @@ class _SearchFilterSection extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Please check the Student ID and try again',
+                      'Try adjusting your filters',
                       style: TextStyle(
                         fontSize: 14,
                         color: Colors.grey.shade600,
@@ -2982,7 +3228,7 @@ class _StudentHeaderSection extends StatelessWidget {
                   const SizedBox(width: 8),
                   _InfoChip(
                     icon: Icons.grade,
-                    label: 'Grade: ${student['grade'] ?? 'N/A'}',
+                    label: 'Section: ${student['section'] ?? 'N/A'}',
                   ),
                 ],
               ),
@@ -3690,6 +3936,9 @@ class _TableCell extends StatelessWidget {
                                     child: Image.network(
                                       _buildReceiptImageUrl(receiptPath),
                                       fit: BoxFit.contain,
+                                      headers: ApiService().authToken != null 
+                                          ? {'Authorization': 'Bearer ${ApiService().authToken}'}
+                                          : null,
                                       errorBuilder: (context, error, stackTrace) {
                                         final fullUrl = _buildReceiptImageUrl(receiptPath);
                                         return Column(

@@ -1,5 +1,6 @@
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:core/api/endpoints.dart';
 
 class ApiService {
   static const _base = 'http://localhost:8000/api/management-admin';
@@ -204,5 +205,28 @@ class ApiService {
       throw Exception('Error fetching student: $e');
     }
   }
-}
+  static Future<void> deleteExamination(int id) async {
+    final url = Uri.parse('${Endpoints.examinations}$id/');
+    final resp = await http.delete(url);
+    if (resp.statusCode != 200 && resp.statusCode != 204) {
+      throw Exception('Failed to delete examination: ${resp.statusCode} ${resp.body}');
+    }
+  }
 
+  static Future<Map<String, dynamic>> updateExamination(
+    int id,
+    Map<String, dynamic> data,
+  ) async {
+    final url = Uri.parse('${Endpoints.examinations}$id/');
+    final resp = await http.put(
+        url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(data)
+    );
+     if (resp.statusCode == 200) {
+        return jsonDecode(resp.body);
+      } else {
+        throw Exception('Failed to update examination: ${resp.statusCode}');
+      }
+  }
+}

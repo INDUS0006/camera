@@ -5,6 +5,7 @@ import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
 import 'main.dart' as app;
 import 'dashboard.dart';
+import 'teacher_timetable.dart';
 import 'widgets/school_profile_header.dart';
 import 'widgets/management_sidebar.dart';
 
@@ -19,16 +20,19 @@ class Teacher {
   final String? classTeacher;
   final bool isClassTeacher;
   final String? classTeacherClass;
-  final String? classTeacherGrade;
-  final String experience;
+  final String? classTeacherSection;
+  final dynamic experience;
   final String qualifications;
   final String specializations;
   final List<String> subjects;
   final String joiningDate;
   final String salary;
+  final String emergencyContact;
+  final String emergencyContactRelation;
+  final String maritalStatus;
+  final String permanentAddress;
   final String status;
   final String? profilePhotoUrl;
-  final String emergencyContactRelation;
 
   Teacher({
     required this.employeeNo,
@@ -46,11 +50,14 @@ class Teacher {
     required this.subjects,
     required this.joiningDate,
     required this.salary,
-    required this.status,
+    required this.emergencyContact,
     required this.emergencyContactRelation,
+    required this.maritalStatus,
+    required this.permanentAddress,
+    required this.status,
     this.profilePhotoUrl,
     this.classTeacherClass,
-    this.classTeacherGrade,
+    this.classTeacherSection,
   });
 
   // Factory constructor to parse from JSON (database response)
@@ -84,14 +91,17 @@ class Teacher {
       classTeacher: json['class_teacher'] as String?,
       isClassTeacher: json['is_class_teacher'] as bool? ?? false,
       classTeacherClass: json['class_teacher_class'] as String?,
-      classTeacherGrade: json['class_teacher_grade'] as String?,
-      experience: json['experience'] as String? ?? '',
+      classTeacherSection: json['class_teacher_section'] as String?,
+      experience: (json['experience'] ?? '0').toString(),
       qualifications: json['qualification'] as String? ?? json['qualifications'] as String? ?? '',
       specializations: json['subject_specialization'] as String? ?? json['specializations'] as String? ?? '',
       subjects: [],
       joiningDate: json['joining_date'] as String? ?? json['hire_date'] as String? ?? '',
-      salary: json['salary'] as String? ?? '',
+      salary: (json['salary'] ?? '0').toString(),
+      emergencyContact: json['emergency_contact'] as String? ?? '',
       emergencyContactRelation: json['emergency_contact_relation'] as String? ?? '',
+      maritalStatus: json['marital_status'] as String? ?? '',
+      permanentAddress: json['permanent_address'] as String? ?? '',
       status: json['is_active'] == true ? 'Active' : 'Inactive',
       profilePhotoUrl: profilePhotoUrl,
     );
@@ -171,6 +181,10 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
       _teachers.where((teacher) => teacher.status == 'Active').length;
   int get _classTeachers =>
       _teachers.where((teacher) => (teacher.classTeacher ?? '').isNotEmpty).length;
+
+  // Check if user has edit permissions (Financial users are read-only)
+  bool get _canEdit => ApiService().userRole != 'financial';
+
   double get _avgExperience {
     if (_teachers.isEmpty) return 0.0;
     double total = 0;
@@ -403,54 +417,62 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                                           const SizedBox(height: 16, width: 30),
                                           Expanded(
                                             child: GridView.count(
-                                              crossAxisCount: isNarrow ? 1 : 2,
-                                              shrinkWrap: true,
-                                              crossAxisSpacing: 16,
-                                              mainAxisSpacing: 16,
-                                              childAspectRatio: 1.5,
-                                              physics:
-                                                  const NeverScrollableScrollPhysics(),
-                                              children: [
-                                                _DetailCard(
-                                                  title: 'Contact Information',
-                                                  lines: [
-                                                    'Phone: ${teacher.phone}',
-                                                    'Email: ${teacher.email}',
-                                                    'Address: ${teacher.address}',
-                                                  ],
-                                                ),
-                                                _DetailCard(
-                                                  title: 'Professional Details',
-                                                  lines: [
-                                                    'Experience: ${(double.tryParse(teacher.experience.toString()) ?? 0).toStringAsFixed(0)} years',
-                                                    'Joining Date: ${teacher.joiningDate}',
-                                                    'Salary: ${teacher.salary}',
-                                                  ],
-                                                ),
-                                                _DetailCard(
-                                                  title: 'Academic Information',
-                                                  lines: [
-                                                    () {
-                                                      if (teacher.isClassTeacher && 
-                                                          (teacher.classTeacherClass != null || teacher.classTeacherGrade != null)) {
-                                                        return 'Class Teacher: ${teacher.classTeacherClass ?? ''} ${teacher.classTeacherGrade ?? ''}'.trim();
-                                                      } else if (teacher.isClassTeacher) {
-                                                        return 'Class Teacher: Assigned';
-                                                      } else {
-                                                        return 'Class Teacher: Not Assigned';
-                                                      }
-                                                    }(),
-                                                    if (teacher.subjects.isNotEmpty) 'Subjects: ${teacher.subjects.join(', ')}',
-                                                    if (teacher.qualifications.isNotEmpty) 'Qualifications: ${teacher.qualifications}',
-                                                  ],
-                                                ),
-                                                _DetailCard(
-                                                  title: 'Specializations',
-                                                  lines: [teacher.specializations],
-                                                ),
-                                              ],
-                                            ),
-                                          ),
+                            crossAxisCount: isNarrow ? 1 : 2,
+                            shrinkWrap: true,
+                            crossAxisSpacing: 16,
+                            mainAxisSpacing: 16,
+                            childAspectRatio: 1.5,
+                            physics: const NeverScrollableScrollPhysics(),
+                            children: [
+                              _DetailCard(
+                                title: 'Contact Information',
+                                lines: [
+                                  'Phone: ${teacher.phone}',
+                                  'Email: ${teacher.email}',
+                                  'Address: ${teacher.address}',
+                                  'Permanent Address: ${teacher.permanentAddress}',
+                                  'Emergency Contact: ${teacher.emergencyContact} (${teacher.emergencyContactRelation})',
+                                  'Marital Status: ${teacher.maritalStatus}',
+                                ],
+                              ),
+                              _DetailCard(
+                                title: 'Professional Details',
+                                lines: [
+                                  'Experience: ${(double.tryParse(teacher.experience.toString()) ?? 0).toStringAsFixed(0)} years',
+                                  'Joining Date: ${teacher.joiningDate}',
+                                  'Salary: ${teacher.salary}',
+                                ],
+                              ),
+                              _DetailCard(
+                                title: 'Academic Information',
+                                lines: [
+                                  () {
+                                    if (teacher.isClassTeacher &&
+                                        (teacher.classTeacherClass != null ||
+                                            teacher.classTeacherSection != null)) {
+                                      return 'Class Teacher: ${teacher.classTeacherClass ?? ''} ${teacher.classTeacherSection ?? ''}'
+                                          .trim();
+                                    } else if (teacher.isClassTeacher) {
+                                      return 'Class Teacher: Assigned';
+                                    } else {
+                                      return 'Class Teacher: Not Assigned';
+                                    }
+                                  }(),
+                                  'Teacher ID: ${teacher.employeeNo}', // Added from HEAD
+                                  if (teacher.subjects.isNotEmpty)
+                                    'Subjects: ${teacher.subjects.join(', ')}',
+                                  if (teacher.qualifications.isNotEmpty)
+                                    'Qualifications: ${teacher.qualifications}',
+                                ],
+                              ),
+                              if (teacher.specializations.isNotEmpty) // Added check from HEAD
+                                _DetailCard(
+                                  title: 'Specializations',
+                                  lines: [teacher.specializations],
+                                ),
+                            ],
+                          ),
+                          ), // Closing Expanded
                                         ],
                                       );
                                     },
@@ -469,6 +491,25 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                                         ],
                                         onTap: () {
                                           _editTeacher(teacher);
+                                        },
+                                      ),
+                                      _GradientButton(
+                                        label: 'Timetable',
+                                        colors: const [
+                                          Color(0xFF48BB78),
+                                          Color(0xFF38A169)
+                                        ],
+                                        onTap: () {
+                                          Navigator.of(context).pop();
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (context) => TeacherTimetablePage(
+                                                teacherId: teacher.employeeNo,
+                                                teacherName: teacher.name,
+                                              ),
+                                            ),
+                                          );
                                         },
                                       ),
                                       _GradientButton(
@@ -933,22 +974,24 @@ class _TeacherCardWithHoverState extends State<_TeacherCardWithHover> {
                       onTap: widget.onView,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _GradientButton(
-                      label: 'Edit',
-                      colors: const [Color(0xFFFFD93D), Color(0xFFFCC419)],
-                      onTap: widget.onEdit,
+                  if (ApiService().userRole != 'financial') ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _GradientButton(
+                        label: 'Edit',
+                        colors: const [Color(0xFFFFD93D), Color(0xFFFCC419)],
+                        onTap: widget.onEdit,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _GradientButton(
-                      label: 'Delete',
-                      colors: const [Color(0xFFFF6B6B), Color(0xFFEE5A52)],
-                      onTap: widget.onDelete,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _GradientButton(
+                        label: 'Delete',
+                        colors: const [Color(0xFFFF6B6B), Color(0xFFEE5A52)],
+                        onTap: widget.onDelete,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ],
@@ -1079,10 +1122,8 @@ class _StatCard extends StatelessWidget {
       elevation: 5,
       shadowColor: Colors.black.withValues(alpha: 0.1),
       child: Padding(
-        padding: const EdgeInsets.all(12.0),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Column(
+        padding: const EdgeInsets.all(20.0),
+        child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(icon, style: TextStyle(fontSize: 40, color: color)),
@@ -1108,7 +1149,6 @@ class _StatCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
       ),
     );
   }
@@ -1226,8 +1266,9 @@ class _DetailCard extends StatelessWidget {
             title.toUpperCase(),
             style: const TextStyle(
               fontSize: 12,
-              color: Color(0xFF666666),
-              letterSpacing: 1,
+              color: Color(0xFF9E9E9E), // Lighter grey for header
+              letterSpacing: 1.2,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 5),
@@ -1250,5 +1291,4 @@ class _DetailCard extends StatelessWidget {
     );
   }
 }
-
 

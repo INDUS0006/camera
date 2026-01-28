@@ -1325,4 +1325,3 @@ class _SchoolCardState extends State<SchoolCard> {
     );
   }
 }
-

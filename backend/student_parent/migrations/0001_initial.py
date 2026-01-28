@@ -3,6 +3,7 @@
 from django.conf import settings
 from django.db import migrations, models
 import django.db.models.deletion
+import uuid
 
 
 class Migration(migrations.Migration):
@@ -19,6 +20,8 @@ class Migration(migrations.Migration):
             name='Parent',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('school_id', models.CharField(blank=True, db_index=True, editable=False, help_text='School ID for filtering (read-only, fetched from schools table)', max_length=100, null=True)),
+                ('school_name', models.CharField(blank=True, editable=False, help_text='School name (read-only, auto-populated from schools table)', max_length=255, null=True)),
                 ('phone', models.CharField(max_length=20)),
                 ('address', models.TextField(blank=True)),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
@@ -30,12 +33,14 @@ class Migration(migrations.Migration):
                 'verbose_name': 'Parent',
                 'verbose_name_plural': 'Parents',
                 'db_table': 'parents',
+                'ordering': ['-created_at'],
             },
         ),
         migrations.CreateModel(
             name='Notification',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('school_id', models.CharField(blank=True, db_index=True, editable=False, help_text='School ID for filtering (read-only, fetched from schools table)', max_length=100, null=True)),
                 ('title', models.CharField(max_length=255)),
                 ('message', models.TextField()),
                 ('notification_type', models.CharField(choices=[('attendance', 'Attendance'), ('assignment', 'Assignment'), ('exam', 'Exam'), ('grade', 'Grade'), ('general', 'General')], default='general', max_length=50)),
@@ -54,6 +59,7 @@ class Migration(migrations.Migration):
             name='Fee',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('school_id', models.CharField(blank=True, db_index=True, editable=False, help_text='School ID for filtering (read-only, fetched from schools table)', max_length=100, null=True)),
                 ('amount', models.DecimalField(decimal_places=2, max_digits=10)),
                 ('due_date', models.DateField()),
                 ('status', models.CharField(choices=[('pending', 'Pending'), ('paid', 'Paid'), ('overdue', 'Overdue')], default='pending', max_length=20)),
@@ -74,6 +80,7 @@ class Migration(migrations.Migration):
             name='Communication',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('school_id', models.CharField(blank=True, db_index=True, editable=False, help_text='School ID for filtering (read-only, fetched from schools table)', max_length=100, null=True)),
                 ('subject', models.CharField(max_length=255)),
                 ('message', models.TextField()),
                 ('is_read', models.BooleanField(default=False)),

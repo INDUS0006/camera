@@ -8,66 +8,11 @@ import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
 import 'widgets/school_profile_header.dart';
 import 'widgets/management_sidebar.dart';
+import 'widgets/edit_exam_dialog.dart';
+import 'widgets/add_exam_section.dart';
 
-class Examination {
-  final int id;
-  final String title;
-  final String type;
-  final DateTime date;
-  final TimeOfDay time;
-  final String grade;
-  final String subject;
-  final int durationMinutes;
-  final int maxMarks;
-  final String description;
-  final String location;
-  final String status;
-
-  Examination({
-    required this.id,
-    required this.title,
-    required this.type,
-    required this.date,
-    required this.time,
-    required this.grade,
-    required this.subject,
-    required this.durationMinutes,
-    required this.maxMarks,
-    required this.description,
-    required this.location,
-    required this.status,
-  });
-
-  Examination copyWith({
-    int? id,
-    String? title,
-    String? type,
-    DateTime? date,
-    TimeOfDay? time,
-    String? grade,
-    String? subject,
-    int? durationMinutes,
-    int? maxMarks,
-    String? description,
-    String? location,
-    String? status,
-  }) {
-    return Examination(
-      id: id ?? this.id,
-      title: title ?? this.title,
-      type: type ?? this.type,
-      date: date ?? this.date,
-      time: time ?? this.time,
-      grade: grade ?? this.grade,
-      subject: subject ?? this.subject,
-      durationMinutes: durationMinutes ?? this.durationMinutes,
-      maxMarks: maxMarks ?? this.maxMarks,
-      description: description ?? this.description,
-      location: location ?? this.location,
-      status: status ?? this.status,
-    );
-  }
-}
+import 'models/examination.dart';
+// Examination class moved to models/examination.dart
 
 class ExaminationManagementPage extends StatefulWidget {
   const ExaminationManagementPage({super.key});
@@ -97,7 +42,9 @@ class _ExaminationManagementPageState
 
   String? _newType;
   String? _newClass;
-  String? _newSubject;
+  String? _newSection;
+  // String? _newSubject; // Changed to text controller
+  final _subjectController = TextEditingController();
   DateTime? _newDate;
   TimeOfDay? _newTime;
 
@@ -166,6 +113,7 @@ class _ExaminationManagementPageState
     _marksController.dispose();
     _descriptionController.dispose();
     _locationController.dispose();
+    _subjectController.dispose();
     _statusCheckTimer?.cancel();
     super.dispose();
   }
@@ -311,6 +259,7 @@ class _ExaminationManagementPageState
         description: json['Exam_Description'] ?? '',
         location: json['Exam_Location'] ?? '',
         status: json['Exam_Status'] ?? 'upcoming',
+        section: json['Exam_Section'] ?? 'ALL',
       );
     } catch (e) {
       print('Error parsing examination: $e');
@@ -340,6 +289,7 @@ class _ExaminationManagementPageState
       'Exam_Description': exam.description,
       'Exam_Location': exam.location,
       'Exam_Status': exam.status,
+      'Exam_Section': exam.section,
     };
   }
 
@@ -490,7 +440,7 @@ class _ExaminationManagementPageState
     if (!_formKey.currentState!.validate()) return;
     if (_newType == null ||
         _newClass == null ||
-        _newSubject == null ||
+        _subjectController.text.isEmpty ||
         _newDate == null ||
         _newTime == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -507,7 +457,8 @@ class _ExaminationManagementPageState
       date: _newDate!,
       time: _newTime!,
       grade: _newClass!,
-      subject: _newSubject!,
+      subject: _subjectController.text.trim(),
+      section: _newSection ?? 'ALL',
       durationMinutes: int.parse(_durationController.text.trim()),
       maxMarks: int.parse(_marksController.text.trim()),
       description: _descriptionController.text.trim(),
@@ -549,7 +500,8 @@ class _ExaminationManagementPageState
           setState(() {
             _newType = null;
             _newClass = null;
-            _newSubject = null;
+            _newSection = null;
+            _subjectController.clear();
             _newDate = null;
             _newTime = null;
           });
@@ -584,6 +536,88 @@ class _ExaminationManagementPageState
         });
       }
     }
+  }
+
+  Future<void> _handleDeleteExam(Examination exam) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Examination'),
+        content: Text('Are you sure you want to delete "${exam.title}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        final response = await _apiService.delete('${Endpoints.examinations}${exam.id}/');
+        
+        if (!response.success) {
+            throw Exception(response.error ?? 'Failed to delete');
+        }
+
+        setState(() {
+          _allExams.removeWhere((e) => e.id == exam.id);
+          _filterExams();
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Examination deleted successfully')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Error deleting: $e')),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _handleEditExam(Examination exam) async {
+      await showDialog(
+        context: context,
+        builder: (context) => EditExamDialog(
+          exam: exam, 
+          onUpdate: (id, data) async {
+             final response = await _apiService.put(
+                '${Endpoints.examinations}$id/',
+                body: data
+             );
+             
+             if (response.success) {
+                 final updatedExam = _parseExaminationFromJson(response.data);
+                 if (updatedExam != null) {
+                    setState(() {
+                        final index = _allExams.indexWhere((e) => e.id == id);
+                        if (index != -1) {
+                            _allExams[index] = updatedExam;
+                            _filterExams();
+                        }
+                    });
+                     if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Examination updated successfully!')),
+                        );
+                    }
+                 }
+             } else {
+                 throw Exception(response.error ?? 'Failed to update');
+             }
+          }
+        ),
+      );
   }
 
   @override
@@ -654,9 +688,10 @@ class _ExaminationManagementPageState
                                     stacked ? Axis.vertical : Axis.horizontal,
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                              Flexible(
-                                fit: FlexFit.loose,
-                                    child: _AddExamSection(
+                              if (ApiService().userRole != 'financial')
+                                Flexible(
+                                  fit: FlexFit.loose,
+                                  child: AddExamSection(
                                       formKey: _formKey,
                                       titleController: _titleController,
                                       typeValue: _newType,
@@ -669,9 +704,13 @@ class _ExaminationManagementPageState
                                       classValue: _newClass,
                                       onClassChanged: (value) =>
                                           setState(() => _newClass = value),
-                                      subjectValue: _newSubject,
-                                      onSubjectChanged: (value) =>
-                                          setState(() => _newSubject = value),
+                                      sectionValue: _newSection,
+                                      onSectionChanged: (value) =>
+                                          setState(() => _newSection = value),
+                                      subjectController: _subjectController,
+                                      // subjectValue: _newSubject,
+                                      // onSubjectChanged: (value) =>
+                                      //     setState(() => _newSubject = value),
                                       durationController: _durationController,
                                       marksController: _marksController,
                                       descriptionController:
@@ -705,6 +744,8 @@ class _ExaminationManagementPageState
                                       },
                                       exams: _visibleExams,
                                       isLoading: _isLoading,
+                                      onEdit: _handleEditExam,
+                                      onDelete: _handleDeleteExam,
                                     ),
                                   ),
                                 ],
@@ -738,7 +779,7 @@ class _StatsOverview extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 24),
       child: GridView.count(
         crossAxisCount: 4,
-        childAspectRatio: 1.35,
+        childAspectRatio: 1.0,
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         crossAxisSpacing: 20,
@@ -831,327 +872,10 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-class _AddExamSection extends StatelessWidget {
-  final GlobalKey<FormState> formKey;
-  final TextEditingController titleController;
-  final String? typeValue;
-  final ValueChanged<String?> onTypeChanged;
-  final DateTime? dateValue;
-  final Future<void> Function() onPickDate;
-  final TimeOfDay? timeValue;
-  final Future<void> Function() onPickTime;
-  final String? classValue;
-  final ValueChanged<String?> onClassChanged;
-  final String? subjectValue;
-  final ValueChanged<String?> onSubjectChanged;
-  final TextEditingController durationController;
-  final TextEditingController marksController;
-  final TextEditingController descriptionController;
-  final TextEditingController locationController;
-  final Future<void> Function() onSubmit;
-  final bool isSubmitting;
+// Import moved widget
 
-  const _AddExamSection({
-    required this.formKey,
-    required this.titleController,
-    required this.typeValue,
-    required this.onTypeChanged,
-    required this.dateValue,
-    required this.onPickDate,
-    required this.timeValue,
-    required this.onPickTime,
-    required this.classValue,
-    required this.onClassChanged,
-    required this.subjectValue,
-    required this.onSubjectChanged,
-    required this.durationController,
-    required this.marksController,
-    required this.descriptionController,
-    required this.locationController,
-    required this.onSubmit,
-    required this.isSubmitting,
-  });
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 20,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Form(
-        key: formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '➕ Add New Examination',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 20),
-            _buildTextField(
-              controller: titleController,
-              label: 'Exam Title',
-              hint: 'Enter exam title',
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildDropdown(
-                    label: 'Exam Type',
-                    value: typeValue,
-                    onChanged: onTypeChanged,
-                    items: const [
-                      DropdownMenuItem(value: 'unit-test', child: Text('Unit Test')),
-                      DropdownMenuItem(value: 'mid-term', child: Text('Mid Term')),
-                      DropdownMenuItem(value: 'final', child: Text('Final Exam')),
-                      DropdownMenuItem(value: 'practical', child: Text('Practical')),
-                      DropdownMenuItem(value: 'project', child: Text('Project')),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _DatePickerField(
-                    label: 'Exam Date',
-                    value: dateValue,
-                    onTap: onPickDate,
-                  ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: _TimePickerField(
-                    label: 'Exam Time',
-                    value: timeValue,
-                    onTap: onPickTime,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _buildDropdown(
-                    label: 'Class',
-                    value: classValue,
-                    onChanged: onClassChanged,
-                    items: _classOptions,
-                  ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildDropdown(
-                    label: 'Subject',
-                    value: subjectValue,
-                    onChanged: onSubjectChanged,
-                    items: _subjectOptions,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _buildTextField(
-                    controller: durationController,
-                    label: 'Duration (minutes)',
-                    hint: '90',
-                    keyboardType: TextInputType.number,
-                  ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildTextField(
-                    controller: marksController,
-                    label: 'Maximum Marks',
-                    hint: '100',
-                    keyboardType: TextInputType.number,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _buildTextField(
-                    controller: locationController,
-                    label: 'Exam Location',
-                    hint: 'Hall A / Room 101',
-                  ),
-                ),
-              ],
-            ),
-            _buildTextField(
-              controller: descriptionController,
-              label: 'Description',
-              hint: 'Enter exam description and instructions',
-              maxLines: 3,
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: isSubmitting ? null : onSubmit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF667EEA),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                child: isSubmitting
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                        ),
-                      )
-                    : const Text('Add Examination'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTextField({
-    required TextEditingController controller,
-    required String label,
-    required String hint,
-    int maxLines = 1,
-    TextInputType keyboardType = TextInputType.text,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: TextFormField(
-        controller: controller,
-        maxLines: maxLines,
-        keyboardType: keyboardType,
-        validator: (value) =>
-            value == null || value.isEmpty ? 'This field is required' : null,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: hint,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDropdown({
-    required String label,
-    required String? value,
-    required ValueChanged<String?> onChanged,
-    required List<DropdownMenuItem<String>> items,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: DropdownButtonFormField<String>(
-        initialValue: value,
-        decoration: InputDecoration(
-          labelText: label,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-        items: [
-          const DropdownMenuItem(value: null, child: Text('Select')),
-          ...items,
-        ],
-        validator: (val) => val == null ? 'Required' : null,
-        onChanged: onChanged,
-      ),
-    );
-  }
-}
-
-class _DatePickerField extends StatelessWidget {
-  final String label;
-  final DateTime? value;
-  final Future<void> Function() onTap;
-
-  const _DatePickerField({
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final text = value == null
-        ? 'Select date'
-        : '${value!.day}/${value!.month}/${value!.year}';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: InkWell(
-        onTap: onTap,
-        child: InputDecorator(
-          decoration: InputDecoration(
-            labelText: label,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-            suffixIcon: const Icon(Icons.calendar_today),
-          ),
-          child: Text(
-            text,
-            style: TextStyle(
-              color: value == null ? Colors.grey : Colors.black87,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TimePickerField extends StatelessWidget {
-  final String label;
-  final TimeOfDay? value;
-  final Future<void> Function() onTap;
-
-  const _TimePickerField({
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final text =
-        value == null ? 'Select time' : value!.format(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: InkWell(
-        onTap: onTap,
-        child: InputDecorator(
-          decoration: InputDecoration(
-            labelText: label,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-            suffixIcon: const Icon(Icons.access_time),
-          ),
-          child: Text(
-            text,
-            style: TextStyle(
-              color: value == null ? Colors.grey : Colors.black87,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+// Removed classes _AddExamSection, _DatePickerField, _TimePickerField as they are now in widgets/add_exam_section.dart
 
 class _SearchFilterSection extends StatelessWidget {
   final String searchQuery;
@@ -1162,6 +886,8 @@ class _SearchFilterSection extends StatelessWidget {
   final ValueChanged<String?> onClassChanged;
   final List<Examination> exams;
   final bool isLoading;
+  final Function(Examination) onEdit;
+  final Function(Examination) onDelete;
 
   const _SearchFilterSection({
     required this.searchQuery,
@@ -1172,6 +898,8 @@ class _SearchFilterSection extends StatelessWidget {
     required this.onClassChanged,
     required this.exams,
     required this.isLoading,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   @override
@@ -1280,7 +1008,7 @@ class _SearchFilterSection extends StatelessWidget {
               ),
             )
           else
-            _ExamGrid(exams: exams),
+            _ExamGrid(exams: exams, onEdit: onEdit, onDelete: onDelete),
         ],
       ),
     );
@@ -1289,8 +1017,14 @@ class _SearchFilterSection extends StatelessWidget {
 
 class _ExamGrid extends StatelessWidget {
   final List<Examination> exams;
+  final Function(Examination) onEdit;
+  final Function(Examination) onDelete;
 
-  const _ExamGrid({required this.exams});
+  const _ExamGrid({
+    required this.exams,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   Color _statusColor(String status) {
     switch (status) {
@@ -1345,7 +1079,7 @@ class _ExamGrid extends StatelessWidget {
         crossAxisCount: 2,
         crossAxisSpacing: 20,
         mainAxisSpacing: 20,
-        mainAxisExtent: 260,
+        mainAxisExtent: 300,
       ),
       itemCount: exams.length,
       itemBuilder: (context, index) {
@@ -1373,12 +1107,53 @@ class _ExamGrid extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                exam.title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                   Expanded(
+                    child: Text(
+                      exam.title,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_vert, color: Colors.grey),
+                    onSelected: (value) {
+                      if (value == 'edit') {
+                        onEdit(exam);
+                      } else if (value == 'delete') {
+                        onDelete(exam);
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Row(
+                          children: [
+                            Icon(Icons.edit, size: 20, color: Colors.blue),
+                            SizedBox(width: 8),
+                            Text('Edit'),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete, size: 20, color: Colors.red),
+                            SizedBox(width: 8),
+                            Text('Delete'),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -1387,6 +1162,7 @@ class _ExamGrid extends StatelessWidget {
                 children: [
                   _Chip(label: exam.type.replaceAll('-', ' ').toUpperCase()),
                   _Chip(label: exam.grade.replaceAll('-', ' ').toUpperCase()),
+                  _Chip(label: 'Sec: ${exam.section}'),
                   _Chip(label: exam.subject.replaceAll('-', ' ').toUpperCase()),
                 ],
               ),
@@ -1439,6 +1215,144 @@ class _ExamGrid extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+  
+  void _showStudentsDialog(BuildContext context, Examination exam) {
+    showDialog(
+      context: context,
+      builder: (context) => _ExamStudentsDialog(exam: exam),
+    );
+  }
+}
+
+class _ExamStudentsDialog extends StatefulWidget {
+  final Examination exam;
+
+  const _ExamStudentsDialog({required this.exam});
+
+  @override
+  State<_ExamStudentsDialog> createState() => _ExamStudentsDialogState();
+}
+
+class _ExamStudentsDialogState extends State<_ExamStudentsDialog> {
+  List<dynamic> _students = [];
+  bool _isLoading = true;
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchStudents();
+  }
+
+  Future<void> _fetchStudents() async {
+    try {
+      final apiService = ApiService();
+      // Mocking fetch logic - in real app, filter by class and section from backend
+      // Assuming GET /api/management/students/ has filters
+      // Mapping class-1 -> 1, etc.
+      String classFilter = widget.exam.grade; // e.g., "class-1"
+      String sectionFilter = widget.exam.section;
+      
+      // Fetch all students (optimize with backend filters if available)
+      final response = await apiService.get(Endpoints.students);
+      
+      if (response.success && response.data != null) {
+        List<dynamic> allStudents = [];
+        if (response.data is List) {
+          allStudents = response.data;
+        } else if (response.data is Map && (response.data as Map)['results'] != null) {
+          allStudents = (response.data as Map)['results'];
+        }
+
+        // Filter locally if backend doesn't support complex filtering yet
+        // This is a temporary solution until backend search is optimized
+        final filtered = allStudents.where((student) {
+             // Basic matching logic
+             final studentClass = student['applying_class'] ?? student['class_name'] ?? '';
+             final studentSection = student['grade'] ?? ''; // Assuming 'grade' field holds section (A, B, C...) or use proper field
+             
+             // Normalize strings
+             final sClassNorm = studentClass.toString().toLowerCase().replaceAll(' ', '-'); // "class 1" -> "class-1"
+             final eClassNorm = classFilter.toLowerCase();
+             
+             bool classMatch = sClassNorm.contains(eClassNorm) || eClassNorm.contains(sClassNorm);
+             bool sectionMatch = sectionFilter == 'ALL' || studentSection.toString().toUpperCase() == sectionFilter;
+             
+             return classMatch && sectionMatch;
+        }).toList();
+
+        if (mounted) {
+          setState(() {
+            _students = filtered;
+            _isLoading = false;
+          });
+        }
+      } else {
+         if (mounted) setState(() => _error = 'Failed to load students');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+        child: Container(
+          width: 600,
+          height: 500,
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+               Text(
+                'Students for ${widget.exam.title}',
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
+              Text(
+                'Class: ${widget.exam.grade}, Section: ${widget.exam.section}',
+                style: const TextStyle(color: Colors.grey),
+              ),
+              const SizedBox(height: 20),
+              if (_isLoading)
+                const Expanded(child: Center(child: CircularProgressIndicator()))
+              else if (_error.isNotEmpty)
+                Expanded(child: Center(child: Text(_error, style: const TextStyle(color: Colors.red))))
+              else if (_students.isEmpty)
+                const Expanded(child: Center(child: Text('No students found for this class and section.')))
+              else
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: _students.length,
+                    separatorBuilder: (_, __) => const Divider(),
+                    itemBuilder: (context, index) {
+                      final student = _students[index];
+                      final name = student['student_name'] ?? student['user']?['first_name'] ?? 'Unknown';
+                      final id = student['student_id'] ?? 'N/A';
+                      return ListTile(
+                        leading: CircleAvatar(child: Text(name[0])),
+                        title: Text(name),
+                        subtitle: Text('ID: $id'),
+                      );
+                    },
+                  ),
+                ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
+              )
+            ],
+          ),
+        ),
     );
   }
 }
@@ -1547,4 +1461,3 @@ class GlassContainer extends StatelessWidget {
     );
   }
 }
-

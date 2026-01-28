@@ -8,11 +8,13 @@ import 'dart:math' as math; // Used for random data generation
 import 'package:intl/intl.dart' as intl;
 import 'package:main_login/main.dart' as main_login;
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'parent-profile.dart';
 import 'parent-academics.dart';
 import 'parent-bus.dart';
 import 'parent-calendar.dart';
 import 'parent-daily-task.dart';
+import 'parent-Activities.dart' as activities;
 import 'parent-Extracurricular.dart';
 import 'parent-gallery.dart';
 import 'parent-homework.dart';
@@ -83,10 +85,15 @@ class DashboardData {
     List<Map<String, String>>? homework,
     List<Map<String, String>>? tests,
     List<Map<String, dynamic>>? results,
+    List<Map<String, dynamic>>? recentEvents,
   })  : busDetails = busDetails ?? {},
         homework = homework ?? [],
         tests = tests ?? [],
-        results = results ?? [];
+        results = results ?? [],
+        recentEvents = recentEvents ?? [];
+        
+  List<Map<String, dynamic>> attendanceHistory = [];
+  List<Map<String, dynamic>> recentEvents = [];
 }
 
 // -------------------------------------------------------------------------
@@ -150,120 +157,388 @@ class _HomeScreenState extends State<HomeScreen> {
   // Initialize state variables for Calendar
   int currentMonth = DateTime.now().month - 1; // 0-indexed for month names
   int currentYear = DateTime.now().year;
-  
+
   String _overallScore = '84%';
-  String _attendanceRate = '97%';
+  String _attendanceRate = '0%';
   String _classRank = '7th';
-  String _selectedPeriod = 'Monthly'; // For performance period selection
+  String _selectedGradePeriod = 'Monthly'; // For grades period selection
+  String _selectedAttendancePeriod = 'Monthly'; // For attendance period selection
   String? _schoolName;
   String? _schoolId;
-  String? _studentName;
-  String? _studentId;
-
-  // Helper method to format time to 12-hour format
-  String _formatTime(String? timeStr) {
-    if (timeStr == null || timeStr.isEmpty || timeStr == 'N/A') return 'N/A';
-    try {
-      // Split by ':' - handle HH:mm:ss or HH:mm
-      final parts = timeStr.split(':');
-      if (parts.length < 2) return timeStr;
-      
-      int hour = int.parse(parts[0]);
-      int minute = int.parse(parts[1]);
-      
-      final period = hour >= 12 ? 'PM' : 'AM';
-      int hour12 = hour % 12;
-      if (hour12 == 0) hour12 = 12;
-      
-      final minuteStr = minute.toString().padLeft(2, '0');
-      return '$hour12:$minuteStr $period';
-    } catch (e) {
-      return timeStr;
-    }
-  }
+  String? _logoUrl;
+  String? _studentId; // Added to store the current student ID
 
   @override
   void initState() {
     super.initState();
-    _loadParentProfile();
+    _loadCachedSchoolDetails();
+    _loadParentProfile(); // This will trigger _fetchAttendance after getting student ID
+  }
+
+  Future<void> _fetchAttendance({String? studentId}) async {
+    try {
+      final idToUse = studentId ?? _studentId;
+      debugPrint('DEBUG_ATT: Fetching attendance. Provided: $studentId, Member: $_studentId, Using: $idToUse');
+      
+      final data = await api.ApiService.fetchAttendanceHistory(studentId: idToUse);
+      debugPrint('DEBUG_ATT: Raw Response: ${jsonEncode(data)}');
+      debugPrint('DEBUG_ATT: API Response keys: ${data?.keys}');
+      
+      if (data != null && mounted) {
+        setState(() {
+          // Update history list
+          if (data['history'] != null) {
+            mockData.attendanceHistory = List<Map<String, dynamic>>.from(data['history']);
+            debugPrint('DEBUG_ATT: Loaded ${mockData.attendanceHistory.length} records');
+          }
+          
+          // Update stats
+          if (data['stats'] != null) {
+            String newRate = '${data['stats']['percentage']}%';
+            _attendanceRate = newRate;
+            debugPrint('DEBUG_ATT: Rate updated: $_attendanceRate');
+          }
+          
+          if (studentId != null || _studentId != null) {
+              _showSnackBar('Fetched attendance for Student ID: ${idToUse ?? "Unknown"}');
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('DEBUG_ATT: Error: $e');
+    }
+  }
+
+  Future<void> _fetchHomework({String? studentId}) async {
+    try {
+      final idToUse = studentId ?? _studentId;
+      debugPrint('Fetching homework for dashboard. ID: $idToUse');
+      final homework = await api.ApiService.fetchHomework(studentId: idToUse);
+      
+      if (homework != null && mounted) {
+        setState(() {
+          final currentAttendanceHistory = mockData.attendanceHistory;
+          final currentRecentEvents = mockData.recentEvents;
+          
+          List<Map<String, String>> homeworkData = [];
+          for (var item in homework) {
+            homeworkData.add({
+              'id': item['id'].toString(),
+              'title': item['title'] ?? '',
+              'subject': item['subject'] ?? '',
+              'dueDate': item['dueDate'] ?? '',
+              'status': item['status'] ?? 'pending',
+            });
+          }
+
+          mockData = DashboardData(
+            userName: mockData.userName,
+            totalHomework: homeworkData.length.toString(),
+            upcomingTests: mockData.upcomingTests,
+            totalResults: mockData.totalResults,
+            academicsScore: mockData.academicsScore,
+            extracurricularCount: mockData.extracurricularCount,
+            feesStatus: mockData.feesStatus,
+            busDetails: mockData.busDetails,
+            homework: homeworkData,
+            tests: mockData.tests,
+            results: mockData.results,
+            recentEvents: mockData.recentEvents, // Correctly preserve
+          );
+          mockData.attendanceHistory = currentAttendanceHistory; // Correctly restore
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetching homework for dashboard: $e');
+    }
+  }
+
+  Future<void> _fetchExams({String? studentId}) async {
+    try {
+      final idToUse = studentId ?? _studentId;
+      // If logic: if idToUse is null, we proceed (api handles it by user token), 
+      // OR we return if we want to be strict. Here we want to be permissive for student logins.
+      
+      debugPrint('Fetching exams. ID provided/cached: $idToUse');
+      final exams = await api.ApiService.fetchStudentExams(studentId: idToUse);
+      final allExams = await api.ApiService.fetchAllExams(studentId: idToUse);
+      
+      if (exams != null && mounted) {
+        setState(() {
+          // Fix for Exam Count: User wants accurate total count (Past + Upcoming)
+          // Previously this was filtering for only 'upcoming'
+          // Now we use the total length of fetched exams
+          int upcomingCount = allExams?.length ?? exams.length;
+          
+          
+          // CRITICAL FIX: Preserve existing attendance history before overwriting mockData
+          final currentAttendanceHistory = mockData.attendanceHistory;
+          
+          mockData = DashboardData(
+            userName: mockData.userName,
+            totalHomework: mockData.totalHomework,
+            upcomingTests: upcomingCount.toString(),
+            totalResults: mockData.totalResults,
+            academicsScore: mockData.academicsScore,
+            extracurricularCount: mockData.extracurricularCount,
+            feesStatus: mockData.feesStatus,
+            busDetails: mockData.busDetails,
+            homework: mockData.homework,
+            tests: mockData.tests,
+            results: mockData.results,
+          );
+          // Restore attendance history
+          mockData.attendanceHistory = currentAttendanceHistory;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetching exams: $e');
+    }
+  }
+
+  Future<void> _fetchRecentEvents({String? studentId}) async {
+    try {
+      final idToUse = studentId ?? _studentId;
+      debugPrint('Step: _fetchRecentEvents called. Using ID: $idToUse');
+      
+      final events = await api.ApiService.fetchRecentEvents(studentId: idToUse);
+      
+      if (events != null && mounted) {
+        setState(() {
+          // Update recent events without overwriting other data
+          final currentAttendanceHistory = mockData.attendanceHistory;
+          final currentEvents = List<Map<String, dynamic>>.from(events);
+          
+          mockData = DashboardData(
+            userName: mockData.userName,
+            totalHomework: mockData.totalHomework,
+            upcomingTests: mockData.upcomingTests,
+            totalResults: mockData.totalResults,
+            academicsScore: mockData.academicsScore,
+            extracurricularCount: mockData.extracurricularCount,
+            feesStatus: mockData.feesStatus,
+            busDetails: mockData.busDetails,
+            homework: mockData.homework,
+            tests: mockData.tests,
+            results: mockData.results,
+            recentEvents: currentEvents,
+          );
+          mockData.attendanceHistory = currentAttendanceHistory;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetching recent events: $e');
+    }
+  }
+
+  Future<void> _fetchActivities({String? studentId}) async {
+    try {
+      final idToUse = studentId ?? _studentId;
+      
+      // Fetch both Activities and All Events to get accurate counts
+      final activities = await api.ApiService.fetchActivities(studentId: idToUse);
+      final allEvents = await api.ApiService.fetchAllEvents(studentId: idToUse);
+      
+      if (mounted) {
+        setState(() {
+          // Update activities count without overwriting other data
+          final currentAttendanceHistory = mockData.attendanceHistory;
+          final currentRecentEvents = mockData.recentEvents;
+          
+          // Count both activities and ALL events (not just the recent 4)
+          final activityCount = activities?.length ?? 0;
+          final eventCount = allEvents?.length ?? 0;
+          final totalCount = activityCount + eventCount;
+
+          mockData = DashboardData(
+            userName: mockData.userName,
+            totalHomework: mockData.totalHomework,
+            upcomingTests: mockData.upcomingTests,
+            totalResults: mockData.totalResults,
+            academicsScore: mockData.academicsScore,
+            extracurricularCount: totalCount.toString(),
+            feesStatus: mockData.feesStatus,
+            busDetails: mockData.busDetails,
+            homework: mockData.homework,
+            tests: mockData.tests,
+            results: mockData.results,
+            recentEvents: currentRecentEvents,
+          );
+          mockData.attendanceHistory = currentAttendanceHistory;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetching activities/events count: $e');
+    }
   }
 
   Future<void> _loadParentProfile() async {
     try {
       final parentData = await api.ApiService.fetchParentProfile();
       if (parentData != null) {
-        // Extract school_id and school_name from parent profile
+        // ... (Existing parent logic) ...
         _schoolId = parentData['school_id']?.toString();
         _schoolName = parentData['school_name']?.toString();
-        _studentName = parentData['student_name']?.toString();
-        _studentId = parentData['student_id']?.toString();
+        _logoUrl = parentData['logo_url']?.toString();
         
-        debugPrint('Parent profile - school_id: $_schoolId, school_name: $_schoolName');
+        // Save to cache immediately if available
+        if (_logoUrl != null || _schoolName != null) {
+          _saveSchoolDetailsToCache(_schoolName, _logoUrl);
+        }
+        
+        debugPrint('Parent profile - school_id: $_schoolId, school_name: $_schoolName, logo_url: $_logoUrl');
         
         // Check for null, empty, or 'null' string values
         final isSchoolIdEmpty = _schoolId == null || _schoolId!.isEmpty || _schoolId == 'null';
         final isSchoolNameEmpty = _schoolName == null || _schoolName!.isEmpty || _schoolName == 'null';
         
         if (isSchoolIdEmpty || isSchoolNameEmpty) {
-          // Try to get from students
           final students = parentData['students'];
           if (students is List && students.isNotEmpty) {
-            // Try all students to find one with school data
             for (var student in students) {
               if (student is Map) {
-                // Also set student details if missing
                 if (_studentId == null) {
-                  _studentId = student['student_id']?.toString() ?? student['id']?.toString();
-                }
-                if (_studentName == null) {
-                  _studentName = student['student_name']?.toString() ?? student['name']?.toString();
-                }
-
-                // Try to get school_id
-                if (isSchoolIdEmpty) {
-                  final extractedSchoolId = student['school_id']?.toString() ?? 
-                                          student['school']?['school_id']?.toString();
-                  if (extractedSchoolId != null && extractedSchoolId.isNotEmpty && extractedSchoolId != 'null') {
-                    _schoolId = extractedSchoolId;
-                  }
-                }
-                // Try to get school_name
-                if (isSchoolNameEmpty) {
-                  final extractedSchoolName = student['school_name']?.toString() ?? 
-                                             student['school']?['school_name']?.toString() ??
-                                             student['school']?['name']?.toString();
-                  if (extractedSchoolName != null && extractedSchoolName.isNotEmpty && extractedSchoolName != 'null') {
-                    _schoolName = extractedSchoolName;
-                  }
+                   if (student['student_id'] != null) {
+                      _studentId = student['student_id'].toString();
+                   } else if (student['id'] != null) {
+                      _studentId = student['id'].toString();
+                   }
+                   if (_studentId != null) debugPrint('Found student ID: $_studentId');
                 }
                 
-                // If we found both, break
+                // ... (Existing extraction logic) ...
+                if (isSchoolIdEmpty) {
+                   final extractedSchoolId = student['school_id']?.toString() ?? 
+                                           student['school']?['school_id']?.toString();
+                   if (extractedSchoolId != null && extractedSchoolId.isNotEmpty && extractedSchoolId != 'null') {
+                     _schoolId = extractedSchoolId;
+                   }
+                }
+                if (isSchoolNameEmpty) {
+                   final extractedSchoolName = student['school_name']?.toString() ?? 
+                                              student['school']?['school_name']?.toString() ??
+                                              student['school']?['name']?.toString();
+                   if (extractedSchoolName != null && extractedSchoolName.isNotEmpty && extractedSchoolName != 'null') {
+                     _schoolName = extractedSchoolName;
+                   }
+                }
                 if ((_schoolId != null && _schoolId!.isNotEmpty && _schoolId != 'null') &&
                     (_schoolName != null && _schoolName!.isNotEmpty && _schoolName != 'null')) {
-                  debugPrint('Extracted from student - school_id: $_schoolId, school_name: $_schoolName');
                   break;
                 }
               }
             }
           }
         }
-        
-        // Update UI
-        if (mounted) {
-          setState(() {});
+      } else {
+         // Parent data is null, try Student Profile fallback
+         debugPrint('Parent profile null, trying Student profile...');
+         final studentData = await api.ApiService.fetchStudentProfile();
+         if (studentData != null) {
+             debugPrint('Student profile found: $studentData');
+             // Extract ID. Use student_id string or id if available
+             // Student profile usually has 'student_id' key
+             if (studentData['student_id'] != null) {
+                 _studentId = studentData['student_id'].toString();
+             } else if (studentData['id'] != null) {
+                 _studentId = studentData['id'].toString();
+             }
+             
+             // Extract school info
+             if (studentData['school'] != null && studentData['school'] is Map) {
+                _schoolId = studentData['school']['school_id']?.toString();
+                _schoolName = studentData['school']['school_name']?.toString();
+             }
+         }
+      }
+      
+      // Update UI
+      if (mounted) {
+        setState(() {});
+        // PERSIST: Save student ID to SharedPreferences so child screens can find it
+        if (_studentId != null) {
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString('selected_student_id', _studentId!);
+            debugPrint('Step: Persisted selected_student_id: $_studentId');
+          } catch (e) {
+            debugPrint('Error persisting student ID: $e');
+          }
         }
-        
-        // Fetch bus details
-        _fetchBusDetails();
-        
-        // If school name is still not available, try to load it
-        if ((_schoolName == null || _schoolName!.isEmpty) && _schoolId != null && _schoolId!.isNotEmpty) {
-          // Fallback: try to load school name if not in profile
+      }
+      
+      // If school name or logo is missing, try to load it
+      // Wrap in try-catch so it doesn't fail the whole profile load
+      try {
+        if (((_schoolName == null || _schoolName!.isEmpty) || (_logoUrl == null || _logoUrl!.isEmpty)) && 
+            _schoolId != null && _schoolId!.isNotEmpty && _schoolId != 'null') {
           await _loadSchoolName();
+        }
+      } catch (e) {
+         debugPrint('Error loading school name details: $e');
+      }
+
+      // Fetch data
+      bool dataFetched = false;
+      if (_studentId != null) {
+        // We have a student ID, fetch specific data
+        debugPrint('Fetching specific data for student: $_studentId');
+        await _fetchAttendance(studentId: _studentId);
+        await _fetchExams(studentId: _studentId);
+        await _fetchHomework(studentId: _studentId); // Added
+        await _fetchRecentEvents(studentId: _studentId);
+        await _fetchActivities(studentId: _studentId);
+        dataFetched = true;
+      } else {
+         debugPrint('No student ID found, attempting fetch without ID (Student user context)');
+         await _fetchAttendance(); 
+         await _fetchExams();
+         await _fetchHomework(); // Added
+         await _fetchRecentEvents();
+         await _fetchActivities();
+         dataFetched = true; 
+      }
+    } catch (e) {
+      debugPrint('Failed to load profile (Parent/Student): $e');
+      // If profile fails strictly, try to fetch generic (only if we haven't tried yet)
+      // This checking prevents overwriting good data with bad data if a minor error occurred above
+      if (_studentId == null) {
+          debugPrint('Retrying fetch in catch block...');
+          _fetchAttendance();
+          _fetchExams();
+          _fetchRecentEvents();
+          _fetchActivities();
+      }
+    }
+  }
+
+  Future<void> _loadCachedSchoolDetails() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedName = prefs.getString('school_name');
+      final cachedLogo = prefs.getString('logo_url');
+      
+      if (cachedName != null || cachedLogo != null) {
+        if (mounted) {
+          setState(() {
+            if (cachedName != null) _schoolName = cachedName;
+            if (cachedLogo != null) _logoUrl = cachedLogo;
+          });
+          debugPrint('Loaded Cached Details - Name: $_schoolName, Logo: $_logoUrl');
         }
       }
     } catch (e) {
-      debugPrint('Failed to load parent profile: $e');
+      debugPrint('Error loading cached details: $e');
+    }
+  }
+
+  Future<void> _saveSchoolDetailsToCache(String? name, String? logo) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (name != null) await prefs.setString('school_name', name);
+      if (logo != null) await prefs.setString('logo_url', logo);
+    } catch (e) {
+      debugPrint('Error saving to cache: $e');
     }
   }
 
@@ -284,7 +559,9 @@ class _HomeScreenState extends State<HomeScreen> {
         if (data is Map) {
           setState(() {
             _schoolName = data['school_name']?.toString() ?? 'School';
+            _logoUrl = data['logo_url']?.toString();
           });
+          _saveSchoolDetailsToCache(_schoolName, _logoUrl);
           return;
         }
       }
@@ -315,61 +592,10 @@ class _HomeScreenState extends State<HomeScreen> {
         _schoolName = 'School';
       });
     } catch (e) {
+      debugPrint('Failed to load school name: $e');
       setState(() {
         _schoolName = 'School';
       });
-    }
-  }
-
-  Future<void> _fetchBusDetails() async {
-    try {
-      // Use the existing fetchParentProfile to get student IDs
-      final parentData = await api.ApiService.fetchParentProfile();
-      if (parentData == null) return;
-      
-      final students = parentData['students'];
-      if (students is List && students.isNotEmpty) {
-        final student = students[0];
-        if (student is Map) {
-          final studentId = student['student_id']?.toString() ?? student['id']?.toString();
-          if (studentId != null) {
-            final busInfo = await api.ApiService.fetchStudentBusDetails(studentId);
-            if (busInfo != null && mounted) {
-              setState(() {
-                // Map the API fields to the internal busDetails structure
-                // API likely returns nested data from the new serializer
-                // If using the enhanced serializer:
-                final busData = busInfo['bus_details'] as Map<String, dynamic>?;
-                final stopData = busInfo['stop_details'] as Map<String, dynamic>?;
-                
-                final routeType = stopData?['route_type']?.toString() ?? 'morning';
-
-                mockData = DashboardData(
-                  userName: mockData.userName,
-                  totalHomework: mockData.totalHomework,
-                  upcomingTests: mockData.upcomingTests,
-                  totalResults: mockData.totalResults,
-                  academicsScore: mockData.academicsScore,
-                  extracurricularCount: mockData.extracurricularCount,
-                  feesStatus: mockData.feesStatus,
-                  homework: mockData.homework,
-                  tests: mockData.tests,
-                  results: mockData.results,
-                  busDetails: {
-                    'busNumber': busData?['bus_number']?.toString() ?? 'Bus',
-                    'route': busData?['route']?.toString() ?? 'Bus_route_name',
-                    'driver': busData?['driver_name']?.toString() ?? 'N/A',
-                    'pickupTime': routeType == 'morning' ? _formatTime(stopData?['stop_time']?.toString()) : 'N/A',
-                    'dropTime': routeType == 'afternoon' ? _formatTime(stopData?['stop_time']?.toString()) : 'N/A',
-                  },
-                );
-              });
-            }
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint('Failed to fetch bus details: $e');
     }
   }
 
@@ -381,18 +607,29 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _refreshPerformanceStats() {
-    setState(() {
-      final overallScoreValue = (_random.nextDouble() * 30 + 70)
-          .toStringAsFixed(1);
-      final attendanceRateValue = (_random.nextInt(20) + 80);
-      final classRankValue = _random.nextInt(30) + 1;
-
-      _overallScore = '$overallScoreValue%';
-      _attendanceRate = '$attendanceRateValue%';
-      _classRank = '$classRankValue${_getOrdinalSuffix(classRankValue)}';
-    });
-    _showSnackBar('Performance data refreshed!');
+  Future<void> _refreshPerformanceStats() async {
+    _showSnackBar('Refreshing data...');
+    try {
+      if (_studentId != null) {
+          await _fetchAttendance(studentId: _studentId);
+          await _fetchExams(studentId: _studentId);
+          await _fetchHomework(studentId: _studentId); // Added
+          await _fetchRecentEvents(studentId: _studentId);
+          await _fetchActivities(studentId: _studentId);
+      } else {
+          await _fetchAttendance();
+          await _fetchExams();
+          await _fetchHomework(); // Added
+          await _fetchRecentEvents();
+          await _fetchActivities();
+      }
+      // Re-load school details too just in case
+      await _loadSchoolName();
+      
+      _showSnackBar('Performance data updated!');
+    } catch (e) {
+      _showSnackBar('Failed to refresh data.');
+    }
   }
 
   String _getOrdinalSuffix(int n) {
@@ -446,12 +683,12 @@ class _HomeScreenState extends State<HomeScreen> {
       },
       {
         'icon': Icons.directions_bus,
-        'number': 'Bus',
+        'number': (mockData.busDetails['busNumber'] as String?) ?? 'N/A',
         'label': 'Bus Details',
         'color': const Color(0xFF17a2b8),
         'action': () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => BusDetailsPage(studentId: _studentId)),
+          MaterialPageRoute(builder: (context) => const BusDetailsPage()),
         ),
       },
       {
@@ -477,11 +714,11 @@ class _HomeScreenState extends State<HomeScreen> {
       {
         'icon': Icons.assessment,
         'number': mockData.upcomingTests,
-        'label': 'Tests',
+        'label': 'Exams',
         'color': const Color(0xFFf093fb),
         'action': () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => const TestManagementPage()),
+          MaterialPageRoute(builder: (context) => TestManagementPage(studentId: _studentId)),
         ),
       },
       {
@@ -501,7 +738,7 @@ class _HomeScreenState extends State<HomeScreen> {
         'color': const Color(0xFF764ba2),
         'action': () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => const HomeworkManagementPage()),
+          MaterialPageRoute(builder: (context) => const HomeworkDashboardScreen()),
         ),
       },
       {
@@ -511,7 +748,7 @@ class _HomeScreenState extends State<HomeScreen> {
         'color': const Color(0xFF5A67C4), // Primary
         'action': () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => const AcademicsPage()),
+          MaterialPageRoute(builder: (context) => AcademicsPage(studentId: _studentId)),
         ),
       },
       {
@@ -521,7 +758,7 @@ class _HomeScreenState extends State<HomeScreen> {
         'color': const Color(0xFFFFC107),
         'action': () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => const ActivityScreen()),
+          MaterialPageRoute(builder: (context) => activities.ActivityScreen(studentId: _studentId)),
         ),
       },
       {
@@ -748,7 +985,7 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     };
 
-    final currentData = periodData[_selectedPeriod]!;
+    final currentData = periodData[_selectedGradePeriod]!;
     final labels = currentData['labels'] as List<String>;
     final percentages = currentData['percentages'] as List<int>;
     final maxPercentage = 100;
@@ -777,7 +1014,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        '$_selectedPeriod Grades Performance',
+                        '$_selectedGradePeriod Grades Performance',
                         style: const TextStyle(
                           fontSize: 17, // Increased font size
                           fontWeight: FontWeight.w700,
@@ -799,13 +1036,13 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(
               children: ['Monthly', 'Quarterly', 'Half-Yearly', 'Annually'].map(
                 (period) {
-                  final isSelected = _selectedPeriod == period;
+                  final isSelected = _selectedGradePeriod == period;
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: InkWell(
                       onTap: () {
                         setState(() {
-                          _selectedPeriod = period;
+                          _selectedGradePeriod = period;
                         });
                       },
                       child: Container(
@@ -940,7 +1177,7 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     };
 
-    final currentData = periodData[_selectedPeriod]!;
+    final currentData = periodData[_selectedAttendancePeriod]!;
     final months = currentData['labels'] as List<String>;
     final percentages = currentData['percentages'] as List<int>;
 
@@ -968,7 +1205,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        '$_selectedPeriod Attendance Performance',
+                        '$_selectedAttendancePeriod Attendance Performance',
                         style: const TextStyle(
                           fontSize: 17, // Increased font size
                           fontWeight: FontWeight.w700,
@@ -990,13 +1227,13 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(
               children: ['Monthly', 'Quarterly', 'Half-Yearly', 'Annually'].map(
                 (period) {
-                  final isSelected = _selectedPeriod == period;
+                  final isSelected = _selectedAttendancePeriod == period;
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: InkWell(
                       onTap: () {
                         setState(() {
-                          _selectedPeriod = period;
+                          _selectedAttendancePeriod = period;
                         });
                       },
                       child: Container(
@@ -1088,29 +1325,46 @@ class _HomeScreenState extends State<HomeScreen> {
     final firstDayOfMonth = DateTime(currentYear, currentMonth + 1, 1);
     final firstWeekday = firstDayOfMonth.weekday % 7; // 0 = Sunday
 
-    // Mock attendance data (Present days) - will vary by month
-    final presentDays = [
-      3,
-      4,
-      5,
-      7,
-      10,
-      11,
-      12,
-      13,
-      14,
-      17,
-      18,
-      19,
-      20,
-      21,
-      24,
-      25,
-      26,
-      27,
-      28,
-    ];
-    final absentDays = [6, 15]; // Red color
+    // Real attendance data processing
+    final Set<int> presentDays = {};
+    final Set<int> absentDays = {};
+    
+    int processedCount = 0;
+    for (var record in mockData.attendanceHistory) {
+      if (record['date'] != null && record['status'] != null) {
+        try {
+          String dateStr = record['date'].toString();
+          DateTime date;
+          if (dateStr.contains('T')) {
+            date = DateTime.parse(dateStr);
+          } else {
+            final parts = dateStr.split('-');
+            if (parts.length == 3) {
+              date = DateTime(
+                int.parse(parts[0]), 
+                int.parse(parts[1]), 
+                int.parse(parts[2])
+              );
+            } else {
+              date = DateTime.parse(dateStr);
+            }
+          }
+
+          if (date.month == currentMonth + 1 && date.year == currentYear) {
+            final status = record['status'].toString().toLowerCase().trim();
+            if (status == 'present') {
+              presentDays.add(date.day);
+            } else if (status == 'absent') {
+              absentDays.add(date.day);
+            } else if (status == 'late') {
+              presentDays.add(date.day);
+            }
+            processedCount++;
+          }
+        } catch (e) {
+        }
+      }
+    }
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -1247,7 +1501,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       currentMonth == now.month - 1 &&
                       currentYear == now.year;
 
-                  Color bgColor = Colors.grey.shade100; // Default background
+                  Color bgColor = Colors.white; // Default background (Not given attendance)
                   Color textColor = Colors.black87;
                   String? statusText;
 
@@ -1278,7 +1532,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                 color: const Color(0xFF5A67C4),
                                 width: 3, // Thicker border for Today
                               )
-                            : null,
+                            : Border.all(
+                                color: Colors.black, // Specified black color border
+                                width: 1,
+                              ),
                       ),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
@@ -1334,6 +1591,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Colors.grey.shade100, // Use the actual default cell color
                 'No Record',
                 hasBorder: true,
+                borderColor: Colors.black,
               ),
             ],
           ),
@@ -1342,7 +1600,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildLegendItem(Color color, String label, {bool hasBorder = false}) {
+  Widget _buildLegendItem(Color color, String label, {bool hasBorder = false, Color? borderColor}) {
     return Row(
       children: [
         Container(
@@ -1351,7 +1609,9 @@ class _HomeScreenState extends State<HomeScreen> {
           decoration: BoxDecoration(
             color: color,
             borderRadius: BorderRadius.circular(4),
-            border: hasBorder ? Border.all(color: Colors.grey.shade400) : null,
+            border: hasBorder 
+                ? Border.all(color: borderColor ?? Colors.grey.shade400) 
+                : null,
           ),
         ),
         const SizedBox(width: 6),
@@ -1367,294 +1627,25 @@ class _HomeScreenState extends State<HomeScreen> {
     bool isPresent,
     bool isAbsent,
   ) {
+    // Construct DateTime object for the API
+    // currentMonth is 0-indexed in the list, so +1 for DateTime
+    final date = DateTime(currentYear, currentMonth + 1, day);
+    
     final monthNames = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
     ];
     final dateString = '${monthNames[currentMonth]} $day, $currentYear';
-
-    // Mock data for the selected date
-    final List<Map<String, dynamic>> dayEvents = day == 17
-        ? []
-        : [
-            // Make one date empty
-            {
-              'type': 'event',
-              'icon': Icons.event,
-              'title': 'Science Fair',
-              'time': '10:00 AM',
-              'color': Colors.blue,
-            },
-            {
-              'type': 'event',
-              'icon': Icons.celebration,
-              'title': 'Sports Day',
-              'time': '2:00 PM',
-              'color': Colors.orange,
-            },
-          ];
-
-    final List<Map<String, dynamic>> dayExams = day == 17
-        ? [
-            {
-              'subject': 'Physics',
-              'time': '11:00 AM',
-              'duration': '1 hour',
-              'type': 'Quiz',
-            },
-          ]
-        : [
-            {
-              'subject': 'Mathematics',
-              'time': '9:00 AM',
-              'duration': '2 hours',
-              'type': 'Mid-Term',
-            },
-          ];
-
-    final List<Map<String, dynamic>> dayHomework = day == 17
-        ? [
-            {
-              'subject': 'English',
-              'title': 'Essay on Climate Change',
-              'status': 'pending',
-            },
-          ]
-        : [
-            {
-              'subject': 'History',
-              'title': 'Chapter 5 Questions',
-              'status': 'completed',
-            },
-          ];
 
     showDialog(
       context: context,
       builder: (BuildContext context) {
-        return Dialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 500),
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            dateString,
-                            style: const TextStyle(
-                              fontSize: 22, // Increased size
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF5A67C4), // Sharper color
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Icon(
-                                isPresent
-                                    ? Icons.check_circle
-                                    : (isAbsent
-                                          ? Icons.cancel
-                                          : Icons.help_outline),
-                                color: isPresent
-                                    ? Colors.green
-                                    : (isAbsent ? Colors.red : Colors.grey),
-                                size: 18,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                isPresent
-                                    ? 'Present'
-                                    : (isAbsent ? 'Absent' : 'No Record'),
-                                style: TextStyle(
-                                  fontSize: 15, // Increased size
-                                  color: isPresent
-                                      ? Colors.green
-                                      : (isAbsent ? Colors.red : Colors.grey),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-                const Divider(height: 24),
-
-                // Scrollable content
-                Flexible(
-                  // Use Flexible to allow the column to take space and the SingleChildScrollView to work
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Events Section
-                        if (dayEvents.isNotEmpty) ...[
-                          _buildDetailSection(
-                            '📅 Events',
-                            dayEvents
-                                .map(
-                                  (event) => ListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    leading: Icon(
-                                      event['icon'] as IconData,
-                                      color: event['color'] as Color,
-                                      size: 20, // Increased size
-                                    ),
-                                    title: Text(
-                                      event['title'] as String,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700, // Bolder
-                                        fontSize: 15, // Increased size
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      event['time'] as String,
-                                      style: const TextStyle(fontSize: 13),
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-
-                        // Exams Section
-                        if (dayExams.isNotEmpty) ...[
-                          _buildDetailSection(
-                            '📝 Exams',
-                            dayExams
-                                .map(
-                                  (exam) => Container(
-                                    margin: const EdgeInsets.only(bottom: 8),
-                                    padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(
-                                      color: Colors.purple.shade50,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                exam['subject'] as String,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize:
-                                                      16, // Increased size
-                                                ),
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                '${exam['type']} • ${exam['time']} • ${exam['duration']}',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  color: Colors.grey.shade700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-
-                        // Homework Section
-                        if (dayHomework.isNotEmpty) ...[
-                          _buildDetailSection(
-                            '📚 Homework',
-                            dayHomework
-                                .map(
-                                  (hw) => Container(
-                                    margin: const EdgeInsets.only(bottom: 8),
-                                    padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(
-                                      color: Colors.blue.shade50,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                hw['subject'] as String,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 14,
-                                                ),
-                                              ),
-                                              Text(
-                                                hw['title'] as String,
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  color: Colors.grey.shade700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Icon(
-                                          hw['status'] == 'completed'
-                                              ? Icons.check_circle
-                                              : Icons.pending,
-                                          color: hw['status'] == 'completed'
-                                              ? Colors.green
-                                              : Colors.orange,
-                                          size: 20,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        return DayDetailsDialog(
+          date: date,
+          studentId: _studentId,
+          dateString: dateString,
+          isPresent: isPresent,
+          isAbsent: isAbsent,
         );
       },
     );
@@ -1675,6 +1666,88 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 8),
         ...children,
       ],
+    );
+  }
+
+  Widget _buildRecentEvents() {
+    if (mockData.recentEvents.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8)],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+             children: [
+               Icon(Icons.event_note, color: Theme.of(context).primaryColor),
+               const SizedBox(width: 10),
+               Text(
+                'Recent Activities',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.grey.shade900,
+                ),
+              ),
+             ]
+          ),
+          const SizedBox(height: 15),
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: mockData.recentEvents.length,
+            separatorBuilder: (context, index) => const Divider(),
+            itemBuilder: (context, index) {
+              final event = mockData.recentEvents[index];
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: CircleAvatar(
+                  backgroundColor: Theme.of(context).primaryColor.withOpacity(0.1),
+                  child: Icon(Icons.event, color: Theme.of(context).primaryColor),
+                ),
+                title: Text(
+                  event['title'] ?? 'No Title',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (event['description'] != null && event['description'].isNotEmpty)
+                       Text(event['description'], maxLines: 2, overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${event['date']} ${event['time'] ?? ''}',
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                    ),
+                  ],
+                ),
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).primaryColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    event['category'] ?? 'General',
+                    style: TextStyle(
+                      color: Theme.of(context).primaryColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 
@@ -1720,27 +1793,38 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ],
                       ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Transform.scale(
-                          scale: 1.2, // Zoom in to crop out the baked-in border
-                          child: Image.asset(
-                            'assets/images/vidhyarambh_logo.png',
-                            package: 'parent_app',
-                            fit: BoxFit.cover,
-                            width: side,
-                            height: side,
-                            errorBuilder: (context, error, stackTrace) {
-                              debugPrint('LOGO LOAD ERROR: $error');
-                              return const Icon(
-                                Icons.school, // Fallback icon
-                                size: 40,
-                                color: Color(0xFFFFD700),
-                              );
-                            },
-                          ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: _logoUrl != null && _logoUrl!.isNotEmpty
+                              ? Image.network(
+                                  _logoUrl!,
+                                  fit: BoxFit.cover,
+                                  width: side,
+                                  height: side,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return Container(
+                                      color: Colors.white,
+                                      width: side,
+                                      height: side,
+                                      child: const Icon(
+                                        Icons.school,
+                                        size: 40,
+                                        color: Color(0xFF667eea),
+                                      ),
+                                    );
+                                  },
+                                )
+                              : Container(
+                                  color: Colors.white,
+                                  width: side,
+                                  height: side,
+                                  child: const Icon(
+                                    Icons.school,
+                                    size: 40,
+                                    color: Color(0xFF667eea),
+                                  ),
+                                ),
                         ),
-                      ),
                     );
                   },
                 ),
@@ -1921,6 +2005,11 @@ class _HomeScreenState extends State<HomeScreen> {
             _buildPerformanceOverview(),
             const SizedBox(height: 30),
 
+            // Recent Events Section (Added)
+            _buildRecentEvents(),
+            const SizedBox(height: 30),
+            const SizedBox(height: 30),
+
             // Recent Homework Section
             _SectionCard(
               title: '📚 Recent Homework',
@@ -2028,57 +2117,61 @@ class _StatCard extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border(left: BorderSide(color: color, width: 5)),
-          boxShadow: const [
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
             BoxShadow(
-              color: Colors.black12,
-              blurRadius: 8,
-              offset: Offset(0, 4),
+              color: Colors.black.withOpacity(0.06),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 28), // Increased icon size
-            const SizedBox(height: 8),
-            // Number/Main Status (e.g., '3', '85.6%')
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                number,
-                style: const TextStyle(
-                  fontSize: 26, // Increased size
-                  fontWeight: FontWeight.w900, // Extra bold
-                  color: Colors.black,
-                  height: 1.1,
+            // Top Bar
+            Container(
+              height: 4,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(12),
+                  topRight: Radius.circular(12),
                 ),
-                maxLines: 1,
               ),
             ),
-            const SizedBox(height: 2),
-            // Label (e.g., 'Student Profile', 'Bus Details')
             Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 18, // Increased base size
-                    color: Colors.black87,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, color: color, size: 28),
+                    const SizedBox(height: 4),
+                    Text(
+                      number,
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: color.withOpacity(0.9),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Colors.black87,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -2103,51 +2196,55 @@ class _PerformanceStatItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 20,
-      ), // Increased padding
+      height: 110, // Matching the requested rectangle look
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(15),
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.shade200,
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
         children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              style: TextStyle(
-                fontSize: 32, // Significantly increased size
-                fontWeight: FontWeight.w900, // Extra bold
-                color: color,
-                height: 1.0,
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 14, // Increased size
-              color: Colors.grey,
-              height: 1.0,
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade700,
+                  ),
+                ),
+              ],
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
           ),
         ],
       ),
@@ -2789,6 +2886,13 @@ class _WhatsAppChatDialogState extends State<_WhatsAppChatDialog>
     } catch (e) {
       debugPrint('Failed to load parent school_id: $e');
     }
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    _searchController.dispose();
+    super.dispose();
   }
 
   List<Map<String, dynamic>> get _filteredTeachers {

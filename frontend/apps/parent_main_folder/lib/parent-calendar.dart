@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'services/api_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
 
 void main() {
   runApp(const SchoolManagementSystemApp());
@@ -57,78 +60,7 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
   late DateTime _selectedDate;
   String _currentFilter = 'all';
 
-  final List<AcademicEvent> _academicEvents = [
-    AcademicEvent(
-      id: 1,
-      title: 'Mid-Term Examinations',
-      date: DateTime(2024, 12, 15),
-      type: 'exam',
-      description: 'Mathematics, Science, English',
-    ),
-    AcademicEvent(
-      id: 2,
-      title: 'Winter Break',
-      date: DateTime(2024, 12, 23),
-      type: 'holiday',
-      description: 'School closed for winter holidays',
-    ),
-    AcademicEvent(
-      id: 3,
-      title: 'Science Fair',
-      date: DateTime(2024, 12, 10),
-      type: 'activity',
-      description: 'Annual science fair exhibition',
-    ),
-    AcademicEvent(
-      id: 4,
-      title: 'Parent-Teacher Meeting',
-      date: DateTime(2024, 12, 5),
-      type: 'meeting',
-      description: 'Quarterly parent-teacher conference',
-    ),
-    AcademicEvent(
-      id: 5,
-      title: 'Christmas Celebration',
-      date: DateTime(2024, 12, 25),
-      type: 'holiday',
-      description: 'Christmas holiday',
-    ),
-    AcademicEvent(
-      id: 6,
-      title: 'Final Examinations',
-      date: DateTime(2024, 12, 30),
-      type: 'exam',
-      description: 'End of semester exams',
-    ),
-    AcademicEvent(
-      id: 7,
-      title: 'Sports Day',
-      date: DateTime(2024, 12, 12),
-      type: 'activity',
-      description: 'Annual sports competition',
-    ),
-    AcademicEvent(
-      id: 8,
-      title: 'New Year Holiday',
-      date: DateTime(2025, 1, 1),
-      type: 'holiday',
-      description: 'New Year celebration',
-    ),
-    AcademicEvent(
-      id: 9,
-      title: 'Mathematics Olympiad',
-      date: DateTime(2024, 12, 8),
-      type: 'activity',
-      description: 'Inter-school mathematics competition',
-    ),
-    AcademicEvent(
-      id: 10,
-      title: 'Library Week',
-      date: DateTime(2024, 12, 18),
-      type: 'activity',
-      description: 'Reading and literacy activities',
-    ),
-  ];
+  List<AcademicEvent> _academicEvents = [];
 
   final List<AcademicEvent> _indianPublicHolidays = [
     AcademicEvent(
@@ -155,6 +87,7 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
   ];
 
   late final List<AcademicEvent> _allEvents;
+  bool _isLoading = true;
 
   @override
   void initState() {
@@ -168,6 +101,149 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
       _currentDate.month,
       _currentDate.day,
     );
+    _loadEvents();
+  }
+
+
+  Future<void> _loadEvents() async {
+    try {
+      // 1. Get Student ID
+      final profile = await ApiService.fetchStudentProfile();
+      String? studentId;
+      if (profile != null && profile['student_id'] != null) {
+        studentId = profile['student_id'].toString();
+      } else {
+         // Fallback: try parent profile to get first student
+         final parentProfile = await ApiService.fetchParentProfile();
+         if (parentProfile != null && parentProfile['students'] != null) {
+            final students = parentProfile['students'] as List;
+            if (students.isNotEmpty) {
+               studentId = students[0]['id'].toString();
+            }
+         }
+      }
+
+      if (studentId == null) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
+      }
+
+      // 2. Fetch Data (Exams, Events, Activities, Attendance)
+      final List<dynamic> results = await Future.wait([
+        ApiService.fetchStudentExams(studentId: studentId),
+        ApiService.fetchAllEvents(studentId: studentId),
+        ApiService.fetchActivities(studentId: studentId),
+        ApiService.fetchAttendanceHistory(studentId: studentId), // Added Attendance fetch
+      ]);
+
+      final exams = results[0] as List<dynamic>?;
+      final events = results[1] as List<dynamic>?;
+      final activities = results[2] as List<dynamic>?;
+      final attendance = results[3] as Map<String, dynamic>?; // Attendance result
+      
+      List<AcademicEvent> fetchedEvents = [];
+
+      // Process Exams
+      if (exams != null) {
+        fetchedEvents.addAll(exams.map((e) {
+             // Parse Date: YYYY-MM-DDTHH:MM:SSZ
+             DateTime date = DateTime.tryParse(e['exam_date'] ?? '') ?? DateTime.now();
+             return AcademicEvent(
+               id: e['id'] is int ? e['id'] : int.tryParse(e['id'].toString()) ?? 0,
+               title: e['title'] ?? 'Exam',
+               date: date,
+               type: 'exam',
+               description: "${e['subject']} - ${e['description'] ?? ''}",
+             );
+        }));
+      }
+
+      // Process Events
+      if (events != null) {
+        fetchedEvents.addAll(events.map((e) {
+             DateTime date = DateTime.tryParse(e['start_datetime'] ?? e['date'] ?? '') ?? DateTime.now();
+             String type = 'activity';
+             String cat = (e['category'] ?? '').toString().toLowerCase();
+             if (cat == 'administrative' || cat == 'meeting') type = 'meeting';
+             else if (cat == 'holiday') type = 'holiday';
+             
+             return AcademicEvent(
+               id: e['id'] is int ? e['id'] : int.tryParse(e['id'].toString()) ?? 0,
+               title: e['name'] ?? e['title'] ?? 'Event',
+               date: date,
+               type: type,
+               description: e['description'] ?? '',
+             );
+        }));
+      }
+
+      // Process Activities
+      if (activities != null) {
+        fetchedEvents.addAll(activities.map((a) {
+             DateTime date = DateTime.tryParse(a['start_date'] ?? '') ?? DateTime.now();
+             return AcademicEvent(
+               id: a['id'] is int ? a['id'] : int.tryParse(a['id'].toString()) ?? 0,
+               title: a['name'] ?? 'Activity',
+               date: date,
+               type: 'activity',
+               description: "${a['category'] ?? 'Activity'} - ${a['description'] ?? ''}",
+             );
+        }));
+      }
+
+      // Process Attendance
+      if (attendance != null && attendance['history'] != null) {
+        final history = attendance['history'] as List;
+        debugPrint('Attendance History Count: ${history.length}'); // DEBUG
+        
+        for (var record in history) {
+           final dateStr = record['date'];
+           final status = record['status']?.toString().toLowerCase();
+           final date = DateTime.tryParse(dateStr ?? '');
+           
+           debugPrint('Processing Record: Date=$dateStr, Status=$status, ParsedDate=$date'); // DEBUG
+           
+           if (date != null && status != null) {
+             // Mapping Logic: 'present' -> Green, 'absent' -> Red
+             String type = '';
+             // ... rest of logic
+             String title = '';
+             
+             if (status == 'present') {
+               type = 'attendance_present';
+               title = 'Present';
+             } else if (status == 'absent') {
+               type = 'attendance_absent';
+               title = 'Absent';
+             } else if (status == 'late') {
+               type = 'attendance_late';
+               title = 'Late';
+             }
+
+             if (type.isNotEmpty) {
+                fetchedEvents.add(AcademicEvent(
+                  id: 90000 + date.day, // Pseudo-ID
+                  title: title,
+                  date: date,
+                  type: type,
+                  description: 'Attendance: $status',
+                ));
+             }
+           }
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _academicEvents = fetchedEvents;
+          _allEvents = [..._indianPublicHolidays, ..._academicEvents];
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Error loading calendar events: $e");
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   String getMonthName(int month) {
@@ -251,6 +327,13 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
         return Colors.green.shade700;
       case 'meeting':
         return Colors.blue.shade700;
+        // Attendance Colors
+      case 'attendance_present':
+        return Colors.green.shade600;
+      case 'attendance_absent':
+        return Colors.red.shade600;
+      case 'attendance_late':
+        return Colors.orange.shade800;
       default:
         return Colors.grey.shade600;
     }
@@ -268,32 +351,44 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
     final monthAbbrev = DateFormat.MMM().format(DateTime.now());
 
     return Container(
-      width: 140, // Fixed width for horizontal scroll
+      width: 140,
+      height: 110, // Matching the requested rectangle look
       margin: const EdgeInsets.only(right: 12),
-      child: Card(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        elevation: 4,
-        color: Colors.white, // Solid white background
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: 16,
-            horizontal: 8,
-          ), // Adjusted padding
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // 1. Icon/Image Slot (Mimicking the image UI)
-              SizedBox(
-                height: 32, // Fixed size for the icon row
-                child: isCalendarCard
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: iconAndNumberColor,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                isCalendarCard
                     ? Stack(
-                        // Mimic the calendar icon with date overlay
                         alignment: Alignment.center,
                         children: [
                           Icon(
                             Icons.calendar_month,
-                            size: 32,
+                            size: 28,
                             color: iconAndNumberColor,
                           ),
                           Positioned(
@@ -301,18 +396,18 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
                             child: Text(
                               monthAbbrev,
                               style: const TextStyle(
-                                fontSize: 10,
+                                fontSize: 8,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.red,
                               ),
                             ),
                           ),
                           Positioned(
-                            bottom: 6,
+                            bottom: 5,
                             child: Text(
                               DateTime.now().day.toString(),
                               style: const TextStyle(
-                                fontSize: 14,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w900,
                                 color: Colors.black,
                               ),
@@ -320,33 +415,29 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
                           ),
                         ],
                       )
-                    : Icon(icon, size: 32, color: iconAndNumberColor),
-              ),
-
-              // 2. Number
-              const SizedBox(height: 8),
-              Text(
-                number,
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: iconAndNumberColor,
+                    : Icon(icon, size: 28, color: iconAndNumberColor),
+                const SizedBox(height: 6),
+                Text(
+                  number,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: iconAndNumberColor,
+                  ),
                 ),
-                textAlign: TextAlign.center,
-              ),
-
-              // 3. Label
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: const TextStyle(fontSize: 13, color: Color(0xFF666666)),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -388,6 +479,8 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
       {'label': 'Holiday', 'color': Colors.amber.shade400},
       {'label': 'Activity', 'color': Colors.green.shade400},
       {'label': 'Meeting', 'color': Colors.blue.shade700},
+      {'label': 'Present', 'color': Colors.green.shade600},
+      {'label': 'Absent', 'color': Colors.red.shade600},
     ];
 
     return Padding(
@@ -1044,14 +1137,7 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
           ),
         ),
         centerTitle: false,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.person, color: Colors.white),
-            onPressed: () => ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(const SnackBar(content: Text("User Profile"))),
-          ),
-        ],
+        actions: const [],
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
@@ -1146,4 +1232,3 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
     );
   }
 }
-

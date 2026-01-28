@@ -18,6 +18,10 @@ def get_user_school_id(user):
     """
     if not user or not user.is_authenticated:
         return None
+        
+    # First priority: check direct school_id field on User model if available
+    if hasattr(user, 'school_id') and user.school_id:
+        return user.school_id
     
     # Check if user is a management admin (has school_account)
     try:
@@ -65,6 +69,15 @@ def get_user_school_id(user):
                 first_student = parent.students.first()
                 if first_student and first_student.school:
                     return first_student.school.school_id
+    except Exception:
+        pass
+
+    # Check if user is financial staff
+    try:
+        from main_login.models import FinancialDetails
+        fin_details = FinancialDetails.objects.filter(email=user.email).first()
+        if fin_details and fin_details.school_id:
+            return fin_details.school_id
     except Exception:
         pass
     

@@ -72,6 +72,9 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
   String? _errorMessage;
   final ApiService _apiService = ApiService();
 
+  // Check if user has edit permissions (Financial users are read-only)
+  bool get _canEdit => _apiService.userRole != 'financial';
+
   @override
   void initState() {
     super.initState();
@@ -79,13 +82,11 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
     _loadBuses();
   }
 
-  Future<void> _loadBuses({bool showLoader = true}) async {
-    if (showLoader) {
-      setState(() {
-        _isLoading = true;
-        _errorMessage = null;
-      });
-    }
+  Future<void> _loadBuses() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
     try {
       await _apiService.initialize();
@@ -260,14 +261,24 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                           ),
                           Row(
                             children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit, color: Colors.white),
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-                                  _editBus(bus);
-                                },
-                                tooltip: 'Edit Bus',
-                              ),
+                              if (_canEdit) ...[
+                                IconButton(
+                                  icon: const Icon(Icons.edit, color: Colors.white),
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    _editBus(bus);
+                                  },
+                                  tooltip: 'Edit Bus',
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.people, color: Colors.white),
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    _manageStudents(bus);
+                                  },
+                                  tooltip: 'Manage Students',
+                                ),
+                              ],
                               IconButton(
                                 icon: const Icon(Icons.close, color: Colors.white),
                                 onPressed: () => Navigator.of(context).pop(),
@@ -473,7 +484,7 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              formatTimeWith24h(context, stop.time),
+                              stop.time,
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 12,
@@ -595,35 +606,36 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
       builder: (context) => UnifiedBusFormDialog(
         bus: bus,
         onSave: () {
-          _loadBuses(showLoader: false);
+          _loadBuses();
         },
       ),
     );
     
     // Show success popup and refresh list after dialog closes
     if (result == true && mounted) {
-      // Refresh the list in the background first
-      await _loadBuses(showLoader: false);
-      
-      // Use SnackBar for non-blocking success indication (Auto-updated mode)
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.white),
-                SizedBox(width: 10),
-                Text('Bus Updated Successfully'),
-              ],
-            ),
-            backgroundColor: Colors.green,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            margin: const EdgeInsets.all(20),
-            duration: const Duration(seconds: 2),
+      _loadBuses();
+      // Show success popup dialog
+      await showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.check_circle, color: Colors.green, size: 28),
+              SizedBox(width: 10),
+              Text('Success'),
+            ],
           ),
-        );
-      }
+          content: const Text('Updated Successfully'),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+              },
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
     }
   }
 
@@ -659,30 +671,10 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                   
                   if (response.success) {
                     if (mounted) {
-                      _loadBuses(); // Refresh the list
-                      
-                      // Show success popup dialog
-                      await showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Row(
-                            children: [
-                              Icon(Icons.check_circle, color: Colors.green, size: 28),
-                              SizedBox(width: 10),
-                              Text('Success'),
-                            ],
-                          ),
-                          content: const Text('Bus record deleted successfully'),
-                          actions: [
-                            TextButton(
-                              onPressed: () {
-                                Navigator.of(context).pop();
-                              },
-                              child: const Text('OK'),
-                            ),
-                          ],
-                        ),
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Bus deleted successfully!')),
                       );
+                      _loadBuses(); // Refresh the list
                     }
                   } else {
                     if (mounted) {
@@ -939,45 +931,46 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                   width: isMobile ? 0 : 20,
                   height: isMobile ? 15 : 0,
                 ),
-                InkWell(
-                  onTap: _addBus,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    width: isMobile ? double.infinity : null,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                      horizontal: 24,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF51CF66), Color(0xFF40C057)],
+                if (_canEdit)
+                  InkWell(
+                    onTap: _addBus,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: isMobile ? double.infinity : null,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 24,
                       ),
-                      borderRadius: BorderRadius.circular(10),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF51CF66).withValues(alpha: 0.25),
-                          blurRadius: 15,
-                          offset: const Offset(0, 8),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF51CF66), Color(0xFF40C057)],
                         ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
-                        Icon(Icons.add, color: Colors.white),
-                        SizedBox(width: 8),
-                        Text(
-                          'Add New Bus',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 16,
+                        borderRadius: BorderRadius.circular(10),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF51CF66).withValues(alpha: 0.25),
+                            blurRadius: 15,
+                            offset: const Offset(0, 8),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          Icon(Icons.add, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text(
+                            'Add New Bus',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -1313,23 +1306,25 @@ class _BusCardWithHoverState extends State<_BusCardWithHover> {
                       onTap: widget.onView,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _GradientButton(
-                      label: 'Edit',
-                      colors: const [Color(0xFFFFD93D), Color(0xFFFCC419)],
-                      textColor: const Color(0xFF333333),
-                      onTap: widget.onEdit,
+                  if (ApiService().userRole != 'financial') ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _GradientButton(
+                        label: 'Edit',
+                        colors: const [Color(0xFFFFD93D), Color(0xFFFCC419)],
+                        textColor: const Color(0xFF333333),
+                        onTap: widget.onEdit,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _GradientButton(
-                      label: 'Delete',
-                      colors: const [Color(0xFFFF6B6B), Color(0xFFEE5A52)],
-                      onTap: widget.onDelete,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _GradientButton(
+                        label: 'Delete',
+                        colors: const [Color(0xFFFF6B6B), Color(0xFFEE5A52)],
+                        onTap: widget.onDelete,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ],
@@ -1944,5 +1939,4 @@ class _StudentListForStopState extends State<_StudentListForStop> {
     );
   }
 }
-
 

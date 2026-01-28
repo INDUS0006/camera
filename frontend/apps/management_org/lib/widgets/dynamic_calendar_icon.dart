@@ -67,4 +67,3 @@ class DynamicCalendarIcon extends StatelessWidget {
     );
   }
 }
-

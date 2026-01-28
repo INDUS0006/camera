@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:main_login/main.dart' as main_login;
-import 'services/api_service.dart' as api;
-import 'dart:convert';
+import 'package:core/api/api_service.dart';
+import 'package:core/api/endpoints.dart';
+import 'package:intl/intl.dart';
 
 // --- UTILITY FUNCTION TO CREATE CUSTOM MATERIAL COLOR ---
 MaterialColor createMaterialColor(Color color) {
@@ -23,6 +24,7 @@ MaterialColor createMaterialColor(Color color) {
 // -------------------------------------------------------------------------
 
 class Activity {
+  final int id;
   final String name;
   final String status;
   final String role;
@@ -32,14 +34,48 @@ class Activity {
   final int participation;
 
   const Activity({
-    required this.name,
+    this.id = 0,
     required this.status,
-    required this.role,
     required this.schedule,
     required this.time,
     required this.instructor,
     required this.participation,
   });
+
+
+  factory Activity.fromJson(Map<String, dynamic> json) {
+    // Extract time from schedule if possible, or use a default
+    // Schedule format might be "Monday 10:00 AM" or just "2025-01-01 10:00 AM"
+    String timeStr = 'N/A';
+    String scheduleStr = json['schedule'] ?? 'N/A';
+    
+    // Simple logic to extract time part if it looks like a datetime
+    try {
+      if (scheduleStr.contains(' ')) {
+        // e.g. "2026-01-01 10:30 AM" -> split and take last parts?
+        // Let's just keep the full schedule string in 'schedule' 
+        // and try to parse a readable time for the 'time' field.
+        // If it matches our knowing format:
+         DateTime dt = DateFormat('yyyy-MM-dd hh:mm a').parse(scheduleStr);
+         timeStr = DateFormat('hh:mm a').format(dt);
+         scheduleStr = DateFormat('EEE, MMM d').format(dt);
+      }
+    } catch (e) {
+      // Fallback if parsing fails
+      timeStr = ''; 
+    }
+
+    return Activity(
+      id: json['id'] ?? 0,
+      name: json['name'] ?? 'Unnamed Activity',
+      status: 'active', // Default validation since status removed from backend
+      role: 'Member', // Default role
+      schedule: scheduleStr,
+      time: timeStr,
+      instructor: json['instructor'] ?? 'Unknown',
+      participation: json['max_participants'] ?? 0, // Using max_participants as proxy for now
+    );
+  }
 }
 
 class Achievement {
@@ -208,14 +244,21 @@ class ActivityScreen extends StatefulWidget {
 }
 
 class _ActivityScreenState extends State<ActivityScreen> {
+
   List<Achievement> _realAchievements = [];
   int _totalSchoolAwardsCount = 0;
   bool _isLoading = true;
   String? _error;
 
+  List<Activity> _activities = [];
+  bool _isLoading = true;
+  String _errorMessage = '';
+
+
   @override
   void initState() {
     super.initState();
+
     _loadData();
   }
 
@@ -287,6 +330,49 @@ class _ActivityScreenState extends State<ActivityScreen> {
       totalParticipation += activity.participation;
     }
     return (totalParticipation / mockActivities.length).round();
+
+    _fetchActivities();
+  }
+
+  Future<void> _fetchActivities() async {
+    try {
+      final apiService = ApiService();
+      final response = await apiService.get(Endpoints.activities);
+
+      if (response.success && response.data != null) {
+        List<dynamic> data = [];
+        if (response.data is Map && response.data.containsKey('results')) {
+          data = response.data['results'];
+        } else if (response.data is List) {
+          data = response.data;
+        }
+
+        setState(() {
+          _activities = data.map((json) => Activity.fromJson(json)).toList();
+          _isLoading = false;
+        });
+      } else {
+        setState(() {
+          _errorMessage = 'Failed to load activities';
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      setState(() {
+        _errorMessage = 'Error: $e';
+        _isLoading = false;
+      });
+    }
+  }
+
+  int _calculateAvgAttendance() {
+    if (_activities.isEmpty) return 0;
+    int totalParticipation = 0;
+    for (var activity in _activities) {
+      totalParticipation += activity.participation;
+    }
+    return (totalParticipation / _activities.length).round();
+
   }
 
   void _handleAction(BuildContext context, String action) {
@@ -330,13 +416,23 @@ class _ActivityScreenState extends State<ActivityScreen> {
 
   AppBar _buildAppBar(BuildContext context) {
     return AppBar(
+
       title: const Text('Extracurricular Dashboard'),
       leading: IconButton(
         icon: const Icon(Icons.arrow_back),
+
+      title: const Text(
+        'Extracurricular Dashboard',
+        style: TextStyle(color: Colors.white),
+      ),
+      leading: IconButton(
+        icon: const Icon(Icons.arrow_back, color: Colors.white),
+
         onPressed: () => Navigator.pop(context),
       ),
       actions: [
         IconButton(
+
           icon: const Icon(Icons.schedule),
           tooltip: 'Activity Schedule',
           onPressed: () {
@@ -351,8 +447,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
         IconButton(
           icon: const Icon(Icons.person),
           onPressed: () => _handleAction(context, 'Profile'),
-        ),
+        )
         IconButton(
+
           icon: const Icon(Icons.logout),
           onPressed: () => _handleAction(context, 'Logout'),
         ),
@@ -369,13 +466,34 @@ class _ActivityScreenState extends State<ActivityScreen> {
       );
     }
 
-    final activeActivitiesCount = mockActivities
+
+    if (_errorMessage.isNotEmpty && _activities.isEmpty) {
+      return Scaffold(
+        appBar: _buildAppBar(context),
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(_errorMessage),
+              ElevatedButton(
+                onPressed: _fetchActivities,
+                child: const Text('Retry'),
+              )
+            ],
+          ),
+        ),
+      );
+    }
+
+    final activeActivitiesCount = _activities
         .where((a) => a.status == 'active')
         .length;
-    final achievementsCount = _totalSchoolAwardsCount > 0 ? _totalSchoolAwardsCount : (_realAchievements.isEmpty ? mockAchievements.length : _realAchievements.length);
+    final achievementsCount = mockAchievements.length;
     final skillsCount = mockSkills.length;
     final avgAttendance = _calculateAvgAttendance();
 
+    // The list of stat cards using the custom design and original data
+>>>>>>> origin/settings
     final List<Map<String, dynamic>> originalStats = [
       {
         'number': activeActivitiesCount.toString(),
@@ -448,13 +566,23 @@ class _ActivityScreenState extends State<ActivityScreen> {
 
             // Current Activities Section
             _SectionHeader(title: 'Current Activities 🎯'),
-            _SectionContainer(
-              children: mockActivities
+
+            _activities.isEmpty 
+              ? const Padding(
+                  padding: EdgeInsets.all(16.0),
+                  child: Text('No activities found.'),
+                )
+              : _SectionContainer(
+              children: _activities
+
                   .map(
                     (a) => _ActivityListTile(
                       activity: a,
 
                       onTap: () {
+
+                        // Pass 'a' (the Activity object) to detail screen
+                        // Make sure ActivityDetailScreen can accept this Activity object
                         Navigator.push(
                           context,
                           MaterialPageRoute(
@@ -508,7 +636,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
   // Builds a tabbed card that shows Achievements and an Activity Schedule
   Widget _buildAchievementsScheduleSection(BuildContext context) {
     final int achCount = mockAchievements.length;
+
     final int actCount = mockActivities.length;
+
     final int maxCount = achCount > actCount ? achCount : actCount;
     final double computedHeight = (maxCount * 78.0) + 100.0;
     final double height = computedHeight.clamp(220.0, 600.0);
@@ -541,6 +671,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                       itemCount: _realAchievements.isEmpty ? mockAchievements.length : _realAchievements.length,
                       itemBuilder: (context, index) {
                         final a = _realAchievements.isEmpty ? mockAchievements[index] : _realAchievements[index];
+
                         return _AchievementListTile(
                           achievement: a,
                           onTap: () {
@@ -556,6 +687,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
                       },
                       separatorBuilder: (context, index) =>
                           const Divider(height: 1, indent: 72, endIndent: 16),
+
+                      itemCount: mockAchievements.length,
+
                     ),
                   ),
 
@@ -566,7 +700,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 8.0),
                       physics: const BouncingScrollPhysics(),
                       itemBuilder: (context, index) {
+
                         final a = mockActivities[index];
+
                         return _ActivityScheduleTile(
                           activity: a,
                           onTap: () {
@@ -582,7 +718,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
                       },
                       separatorBuilder: (context, index) =>
                           const Divider(height: 1, indent: 16, endIndent: 16),
+
                       itemCount: mockActivities.length,
+
                     ),
                   ),
                 ],
@@ -615,73 +753,63 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-      child: Container(
-        // The Border container that sets the corner color
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(
-            color: borderColor,
-            width: 1.0, // Thin border
+
+    return Container(
+      width: 140,
+      height: 110, // Matching the requested rectangle look
+      margin: const EdgeInsets.symmetric(horizontal: 5),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 5,
-              offset: const Offset(0, 3),
+        ],
+      ),
+      child: Column(
+        children: [
+          // Top Bar
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: borderColor,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(15),
+                topRight: Radius.circular(15),
+              ),
             ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            // Colored Border at the start
-            Container(
-              width: 5, // Width of the colored bar
-              decoration: BoxDecoration(
-                color: borderColor,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(15),
-                  bottomLeft: Radius.circular(15),
+          ),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(emoji, style: const TextStyle(fontSize: 28)),
+                const SizedBox(height: 4),
+                Text(
+                  number,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // Emoji / Icon
-                  Text(emoji, style: const TextStyle(fontSize: 28)),
-                  // Number / Value
-                  Text(
-                    number,
-                    style: const TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.black87,
-                      height: 1.2,
-                    ),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade600,
                   ),
-                  // Label
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      color: Colors.grey,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
+
       ),
     );
   }
@@ -750,7 +878,9 @@ class _ActivityListTile extends StatelessWidget {
             vertical: 8.0,
           ),
           leading: CircleAvatar(
-            backgroundColor: statusColor.withOpacity(0.1),
+
+            backgroundColor: statusColor.withValues(alpha: 0.1),
+
             child: Icon(icon, color: statusColor),
           ),
           title: Text(
@@ -776,8 +906,13 @@ class _ActivityListTile extends StatelessWidget {
           onTap: onTap,
         ),
         // Add a Divider if it's not the last item in the list
-        if (mockActivities.indexOf(activity) != mockActivities.length - 1)
-          const Divider(height: 1, indent: 72, endIndent: 16),
+        // Note: We need to access the list length to know if it is last.
+        // For simplicity, we can just always add divider or handle this in ListView.separated
+        // But since this is inside a column mapping, we'll leave as is or verify logic.
+        // Assuming _ActivityListTile is used within a map, we can't easily check 'last' without context.
+        // Let's just remove the divider logic here and rely on the container, or just leave it.
+        // Ideally we should pass 'isLast' bool to this widget.
+        const Divider(height: 1, indent: 72, endIndent: 16),
       ],
     );
   }
@@ -803,7 +938,10 @@ class _ActivityScheduleTile extends StatelessWidget {
         vertical: 8.0,
       ),
       leading: CircleAvatar(
-        backgroundColor: accent.withOpacity(0.12),
+
+
+        backgroundColor: accent.withValues(alpha: 0.12),
+
         child: Icon(Icons.event, color: accent),
       ),
       title: Text(
@@ -887,6 +1025,7 @@ class _AchievementListTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
       ),
       onTap: onTap,
+
     );
   }
 }
@@ -912,43 +1051,51 @@ class _SkillListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color color = getLevelColor();
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16.0,
-        vertical: 8.0,
-      ),
-      leading: CircleAvatar(
-        backgroundColor: color.withOpacity(0.1),
-        child: Icon(Icons.psychology_outlined, color: color),
-      ),
-      title: Text(
-        skill.name,
-        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-      ),
-      // Subtitle showing progress bar
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 4.0),
-        child: LinearProgressIndicator(
-          value: skill.progress / 100,
-          backgroundColor: Colors.grey.shade300,
-          color: color,
-          minHeight: 5,
-          borderRadius: BorderRadius.circular(5),
-        ),
-      ),
-      trailing: Chip(
-        label: Text(
-          skill.level.toUpperCase(),
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 10,
+
+    return Column(
+      children: [
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16.0,
+            vertical: 8.0,
           ),
+          leading: CircleAvatar(
+            backgroundColor: color.withValues(alpha: 0.1),
+            child: Icon(Icons.psychology_outlined, color: color),
+          ),
+          title: Text(
+            skill.name,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+          ),
+          // Subtitle showing progress bar
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4.0),
+            child: LinearProgressIndicator(
+              value: skill.progress / 100,
+              backgroundColor: Colors.grey.shade300,
+              color: color,
+              minHeight: 5,
+              borderRadius: BorderRadius.circular(5),
+            ),
+          ),
+          trailing: Chip(
+            label: Text(
+              skill.level.toUpperCase(),
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 10,
+              ),
+            ),
+            backgroundColor: color,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+          ),
+          onTap: onTap,
         ),
-        backgroundColor: color,
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
-      ),
-      onTap: onTap,
+        if (mockSkills.indexOf(skill) != mockSkills.length - 1)
+          const Divider(height: 1, indent: 72, endIndent: 16),
+      ],
+
     );
   }
 }
@@ -985,7 +1132,8 @@ class _GradientActionButton extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF667EEA).withOpacity(0.4),
+
+            color: const Color(0xFF667EEA).withValues(alpha: 0.4),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -1409,4 +1557,3 @@ class ActivityScheduleScreen extends StatelessWidget {
     );
   }
 }
-

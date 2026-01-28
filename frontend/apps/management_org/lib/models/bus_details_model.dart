@@ -203,7 +203,7 @@ class StudentDetails {
   final String studentId;
   final String studentName;
   final String studentClass;
-  final String studentGrade;
+  final String studentSection;
   final String? pickupTime;
   final String? dropoffTime;
   final String busStopName;
@@ -215,7 +215,7 @@ class StudentDetails {
     required this.studentId,
     required this.studentName,
     required this.studentClass,
-    required this.studentGrade,
+    required this.studentSection,
     this.pickupTime,
     this.dropoffTime,
     required this.busStopName,
@@ -229,7 +229,7 @@ class StudentDetails {
       studentId: json['student_id_string']?.toString() ?? json['student']?.toString() ?? '',
       studentName: json['student_name']?.toString() ?? '',
       studentClass: json['student_class']?.toString() ?? '',
-      studentGrade: json['student_grade']?.toString() ?? '',
+      studentSection: json['student_section']?.toString() ?? '',
       pickupTime: json['pickup_time']?.toString(),
       dropoffTime: json['dropoff_time']?.toString(),
       busStopName: json['bus_stop_name']?.toString() ?? '',
@@ -242,5 +242,4 @@ class StudentDetails {
     );
   }
 }
-
 

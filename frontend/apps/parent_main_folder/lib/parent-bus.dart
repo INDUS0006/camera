@@ -37,8 +37,7 @@ class BusDetailsApp extends StatelessWidget {
 
 // Converted to StatefulWidget to manage alert state
 class BusDetailsPage extends StatefulWidget {
-  final String? studentId;
-  const BusDetailsPage({super.key, this.studentId});
+  const BusDetailsPage({super.key});
 
   @override
   State<BusDetailsPage> createState() => _BusDetailsPageState();
@@ -46,21 +45,14 @@ class BusDetailsPage extends StatefulWidget {
 
 class _BusDetailsPageState extends State<BusDetailsPage>
     with SingleTickerProviderStateMixin {
+  // Mock state for proximity alert setting (in minutes)
+  // (Previously unused) proximity threshold can be added here when needed
   late TabController _tabController;
-  final ApiService _apiService = ApiService();
-  
-  // State variables for bus data
-  bool _isLoading = true;
-  String? _errorMessage;
-  Map<String, dynamic>? _busData;
-  List<dynamic> _morningStops = [];
-  List<dynamic> _afternoonStops = [];
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
-    _loadBusDetails();
   }
 
   @override
@@ -266,22 +258,16 @@ class _BusDetailsPageState extends State<BusDetailsPage>
 
   // ✅ Top Stats Grid
   Widget _statsGrid(BuildContext context) {
-    if (_busData == null) {
-      return const SizedBox.shrink();
-    }
-
-    final firstMorningStop = _morningStops.isNotEmpty ? _morningStops.first : null;
-    
     List<Map<String, dynamic>> stats = [
       {
         "icon": "🚌",
-        "value": _busData!['bus_number'] ?? 'Bus',
-        "label": "Bus",
+        "value": "BUS-001",
+        "label": "Bus Number",
         "color": Theme.of(context).colorScheme.primary,
       },
       {
         "icon": "🛣️",
-        "value": _busData!['route'] ?? 'Bus_route_name',
+        "value": "Route A",
         "label": "Route",
         "color": Theme.of(context).colorScheme.secondary,
       },
@@ -339,7 +325,6 @@ class _BusDetailsPageState extends State<BusDetailsPage>
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
                 Text(
                   stats[i]["label"] as String,
@@ -355,50 +340,19 @@ class _BusDetailsPageState extends State<BusDetailsPage>
 
   // ✅ Main Content Section
   Widget _content(BuildContext context) {
-    if (_isLoading) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(50.0),
-          child: CircularProgressIndicator(),
-        ),
-      );
-    }
-
-    if (_errorMessage != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.error_outline, size: 64, color: Colors.red),
-              const SizedBox(height: 16),
-              Text(
-                _errorMessage!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 16),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: _loadBusDetails,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _title("🚌 Bus Information"),
+        _title("🚌 Bus Information & Live Status"),
         _busInfoCard(context),
         const SizedBox(height: 25),
 
         _title("🛣️ Route Stops"),
         _buildRouteTabs(context),
+        const SizedBox(height: 25),
+
+        _title("⚠️ Deviation Log"),
+        _buildDeviationLog(context),
         const SizedBox(height: 25),
 
         _title("⚡ Quick Actions"),
@@ -422,60 +376,50 @@ class _BusDetailsPageState extends State<BusDetailsPage>
     );
   }
 
-  // 🔄 MODIFIED: Bus Info Box (Now uses real data)
+  // 🔄 MODIFIED: Bus Info Box (Now includes Live Tracking)
   Widget _busInfoCard(BuildContext context) {
-    if (_busData == null) {
-      return const SizedBox.shrink();
-    }
-
-    final firstMorningStop = _morningStops.isNotEmpty ? _morningStops.first : null;
-    final firstAfternoonStop = _afternoonStops.isNotEmpty ? _afternoonStops.first : null;
-
     Map<String, String> info = {
-      "Route": _busData!['route'] ?? 'N/A',
-      "Driver": _busData!['driver_name'] ?? 'N/A',
-      "Pickup Time": _formatTime(firstMorningStop?['stop_time']?.toString()),
-      "Drop Time": _formatTime(firstAfternoonStop?['stop_time']?.toString()),
-      "Contact": _busData!['driver_contact'] ?? 'N/A',
-      "Capacity": '${_busData!['capacity'] ?? 'N/A'} Students',
+      "Route": "Route A",
+      "Driver":
+          "John Smith", // Driver info remains in the static list for clarity
+      "Pickup Time": "7:30 AM",
+      "Drop Time": "3:30 PM",
+      "Contact": "+1-555-0123",
+      "Capacity": "45 Students",
     };
 
     return _box(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Row 1: Bus Status
-          Row(
+          // Row 1: Bus Status (Simplified to reflect general status)
+          const Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
                 children: [
-                  const Text("🚌", style: TextStyle(fontSize: 20)),
-                  const SizedBox(width: 8),
+                  Text("🚌", style: TextStyle(fontSize: 20)),
+                  SizedBox(width: 8),
                   Text(
-                    _busData!['bus_number'] ?? 'Bus',
-                    style: const TextStyle(
+                    "BUS-001",
+                    style: TextStyle(
                       fontWeight: FontWeight.w600,
                       color: Color(0xff333333),
                     ),
                   ),
                 ],
               ),
-              // Status Badge
+              // Simplified Live Status Badge
               Row(
                 children: [
-                  Icon(
-                    _busData!['status'] == 'Active' ? Icons.check_circle : Icons.cancel,
-                    size: 16,
-                    color: _busData!['status'] == 'Active' ? Colors.green : Colors.red,
-                  ),
-                  const SizedBox(width: 4),
+                  Icon(Icons.directions_bus, size: 16, color: Colors.green),
+                  SizedBox(width: 4),
                   Text(
-                    _busData!['status'] ?? 'Unknown',
+                    "In Transit",
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
-                      color: _busData!['status'] == 'Active' ? Colors.green : Colors.red,
+                      color: Colors.green,
                     ),
                   ),
                 ],
@@ -484,7 +428,43 @@ class _BusDetailsPageState extends State<BusDetailsPage>
           ),
           const Divider(height: 20),
 
-          // Row 2: Static Details Grid
+          // Row 2: Live Status & ETA
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                "📍 Next Stop: Central Park Stop",
+                style: TextStyle(color: Colors.grey[700], fontSize: 14),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                "⏳ ETA to Destination: 15 minutes",
+                style: TextStyle(color: Colors.grey[700], fontSize: 14),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(15),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0F2FF),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Center(
+                  child: Text(
+                    "Estimated Arrival: 7:45 AM",
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 20),
+
+          // Row 3: Static Details Grid
           Column(
             children: info.entries.map((e) {
               return Padding(
@@ -541,8 +521,8 @@ class _BusDetailsPageState extends State<BusDetailsPage>
               indicatorSize: TabBarIndicatorSize.tab,
               indicatorColor: primaryColor,
               tabs: const [
-                Tab(icon: Icon(Icons.pin_drop), text: "Morning Stops"),
-                Tab(icon: Icon(Icons.school), text: "Afternoon Stops"),
+                Tab(icon: Icon(Icons.pin_drop), text: "Pickup Stops"),
+                Tab(icon: Icon(Icons.school), text: "Drop-off Stops"),
               ],
             ),
           ),
@@ -553,8 +533,8 @@ class _BusDetailsPageState extends State<BusDetailsPage>
             child: TabBarView(
               controller: _tabController,
               children: [
-                _routeListContent(_filterStops('morning'), true),
-                _routeListContent(_filterStops('afternoon'), false),
+                _routeListContent(_filterStops('pickup'), true),
+                _routeListContent(_filterStops('drop'), false),
               ],
             ),
           ),
@@ -564,25 +544,13 @@ class _BusDetailsPageState extends State<BusDetailsPage>
   }
 
   // ✅ Route List Content (Used inside TabBarView)
-  Widget _routeListContent(List<Map<String, String>> stops, bool isMorning) {
-    if (stops.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Text(
-            'No ${isMorning ? 'morning' : 'afternoon'} stops available',
-            style: const TextStyle(color: Colors.grey, fontSize: 16),
-          ),
-        ),
-      );
-    }
-
+  Widget _routeListContent(List<Map<String, String>> stops, bool isPickup) {
     return ListView.builder(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
       itemCount: stops.length,
       itemBuilder: (context, index) {
         final stop = stops[index];
-        Color color = isMorning
+        Color color = isPickup
             ? const Color(0xFF51cf66)
             : Theme.of(context).colorScheme.secondary;
 
@@ -608,13 +576,11 @@ class _BusDetailsPageState extends State<BusDetailsPage>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Text(
-                        (isMorning ? "⬆️ " : "⬇️ ") + stop["name"]!,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 16,
-                        ),
+                    Text(
+                      (isPickup ? "⬆️ " : "⬇️ ") + stop["name"]!,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
                       ),
                     ),
                     Container(
@@ -652,6 +618,60 @@ class _BusDetailsPageState extends State<BusDetailsPage>
     );
   }
 
+  // 🆕 NEW FEATURE: Deviation Log List Builder
+  Widget _buildDeviationLog(BuildContext context) {
+    return _box(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: _deviationLog.map((log) {
+          final isDeviation = log['delay'] != '0 min';
+          final icon = isDeviation ? Icons.warning : Icons.check_circle;
+          final color = isDeviation ? Colors.red : Colors.green;
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12.0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 20, color: color),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "${log['time']} - ${isDeviation ? 'Deviation' : 'On Schedule'}",
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                      Text(
+                        log['reason']!,
+                        style: const TextStyle(
+                          color: Color(0xFF666666),
+                          fontSize: 13,
+                        ),
+                      ),
+                      if (isDeviation)
+                        Text(
+                          "Delay: ${log['delay']}",
+                          style: TextStyle(
+                            color: Colors.red.shade700,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   // ✅ Button List (Includes Emergency Alert)
   Widget _actionButtons(BuildContext context) {
     List<Map<String, dynamic>> actions = [
@@ -659,31 +679,26 @@ class _BusDetailsPageState extends State<BusDetailsPage>
         "text": "📍 Track Bus Live",
         "icon": Icons.location_on,
         "color": Theme.of(context).colorScheme.primary,
-        "onTap": () => _msg(context, "Live tracking coming soon!"),
+        "onTap": () => _msg(context, "Tracking bus..."),
       },
       {
         "text": "📞 Contact Driver",
         "icon": Icons.phone,
         "color": Theme.of(context).colorScheme.secondary,
-        "onTap": () {
-          if (_busData != null && _busData!['driver_contact'] != null) {
-            _msg(context, "Driver: ${_busData!['driver_contact']}");
-          } else {
-            _msg(context, "Driver contact not available");
-          }
-        },
+        "onTap": () => _msg(context, "Calling driver..."),
       },
       {
         "text": "⚠️ Report Issue",
         "icon": Icons.warning,
         "color": Colors.orange,
-        "onTap": () => _msg(context, "Issue reporting coming soon!"),
+        "onTap": () => _msg(context, "Reporting issue..."),
       },
+      // Red button now links to Full Schedule View
       {
-        "text": "🔄 Refresh",
-        "icon": Icons.refresh,
-        "color": Colors.green,
-        "onTap": _loadBusDetails,
+        "text": "📅 View Full Schedule",
+        "icon": Icons.schedule,
+        "color": Colors.red,
+        "onTap": () => _msg(context, "Opening Full Schedule..."),
       },
     ];
 
@@ -716,8 +731,8 @@ class _BusDetailsPageState extends State<BusDetailsPage>
 
   // 🆕 NEW FEATURE: Stop Details Modal
   void _showStopDetailsModal(BuildContext context, Map<String, String> stop) {
-    final bool isMorning = stop['type'] == 'morning';
-    final Color accentColor = isMorning
+    final bool isPickup = stop['type'] == 'pickup';
+    final Color accentColor = isPickup
         ? Colors.green
         : Theme.of(context).colorScheme.secondary;
 
@@ -735,7 +750,7 @@ class _BusDetailsPageState extends State<BusDetailsPage>
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                "${isMorning ? 'Morning' : 'Afternoon'} Stop Details",
+                "${isPickup ? 'Pick-up' : 'Drop-off'} Stop Details",
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
@@ -753,20 +768,22 @@ class _BusDetailsPageState extends State<BusDetailsPage>
 
               SizedBox(
                 width: double.infinity,
-                child: ElevatedButton(
+                child: ElevatedButton.icon(
                   onPressed: () {
                     Navigator.pop(context);
+                    _msg(context, "Navigating to ${stop['name']}...");
                   },
+                  icon: const Icon(Icons.navigation, color: Colors.white),
+                  label: const Text(
+                    "Get Directions",
+                    style: TextStyle(color: Colors.white),
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Theme.of(context).colorScheme.primary,
                     padding: const EdgeInsets.symmetric(vertical: 15),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
-                  ),
-                  child: const Text(
-                    "Close",
-                    style: TextStyle(color: Colors.white),
                   ),
                 ),
               ),
@@ -785,14 +802,11 @@ class _BusDetailsPageState extends State<BusDetailsPage>
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: const TextStyle(color: Color(0xFF666666))),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
-              ),
+          Text(
+            value,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
             ),
           ),
         ],
@@ -843,4 +857,3 @@ class _BusDetailsPageState extends State<BusDetailsPage>
     );
   }
 }
-

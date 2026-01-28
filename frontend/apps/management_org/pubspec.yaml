@@ -44,6 +44,8 @@ dependencies:
   # Main login package for navigation
   main_login:
     path: ../../main_login
+  file_picker: ^10.3.8
+
 
 dev_dependencies:
   flutter_test:

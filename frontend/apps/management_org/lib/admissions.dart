@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'widgets/school_profile_header.dart';
+import 'package:flutter/services.dart';
 import 'dart:ui';
+import 'dart:typed_data'; // For photo bytes
+import 'package:image_picker/image_picker.dart'; // For picking photos
 import 'package:intl/intl.dart';
 import 'main.dart' as app;
 import 'dashboard.dart';
@@ -15,6 +18,7 @@ import 'gallery.dart';
 import 'calendar.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'admissions_form.dart';
 
 // --- Data Model (Enhanced from Block 2) ---
 
@@ -32,12 +36,19 @@ class Admission {
   final String? admissionNumber;
   final String? studentId;
   final String? email;
+  final String? fatherName;
+  final String? motherName;
+  final String? guardianName;
+  final String? fatherPhone;
+  final String? motherPhone;
   final String? parentPhone;
   final String? emergencyContact;
   final String? medicalInformation;
   final String? bloodGroup;
   final String? previousSchool;
   final String? remarks;
+  final String? section;
+  final String? profilePhotoUrl;
 
   Admission({
     required this.id,
@@ -53,11 +64,18 @@ class Admission {
     this.studentId,
     this.email,
     this.parentPhone,
+    this.fatherName,
+    this.motherName,
+    this.guardianName,
+    this.fatherPhone,
+    this.motherPhone,
     this.emergencyContact,
     this.medicalInformation,
     this.bloodGroup,
     this.previousSchool,
     this.remarks,
+    this.section,
+    this.profilePhotoUrl,
   });
 
   Admission copyWith({
@@ -74,11 +92,18 @@ class Admission {
     String? studentId,
     String? email,
     String? parentPhone,
+    String? fatherName,
+    String? motherName,
+    String? guardianName,
+    String? fatherPhone,
+    String? motherPhone,
     String? emergencyContact,
     String? medicalInformation,
     String? bloodGroup,
     String? previousSchool,
     String? remarks,
+    String? section,
+    String? profilePhotoUrl,
   }) {
     return Admission(
       id: id ?? this.id,
@@ -94,11 +119,18 @@ class Admission {
       studentId: studentId ?? this.studentId,
       email: email ?? this.email,
       parentPhone: parentPhone ?? this.parentPhone,
+      fatherName: fatherName ?? this.fatherName,
+      motherName: motherName ?? this.motherName,
+      guardianName: guardianName ?? this.guardianName,
+      fatherPhone: fatherPhone ?? this.fatherPhone,
+      motherPhone: motherPhone ?? this.motherPhone,
       emergencyContact: emergencyContact ?? this.emergencyContact,
       medicalInformation: medicalInformation ?? this.medicalInformation,
       bloodGroup: bloodGroup ?? this.bloodGroup,
       previousSchool: previousSchool ?? this.previousSchool,
       remarks: remarks ?? this.remarks,
+      section: section ?? this.section,
+      profilePhotoUrl: profilePhotoUrl ?? this.profilePhotoUrl,
     );
   }
 }
@@ -116,30 +148,13 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
   List<Admission> _allAdmissions = [];
   List<Admission> _filteredAdmissions = [];
   
-  // Main Form Controllers
-  final _formKey = GlobalKey<FormState>();
-  final TextEditingController _studentIdController = TextEditingController();
-  final TextEditingController _admissionNoController = TextEditingController();
-  final TextEditingController _firstNameController = TextEditingController();
-  final TextEditingController _lastNameController = TextEditingController();
-  final TextEditingController _parentController = TextEditingController();
-  final TextEditingController _parentPhoneController = TextEditingController();
-  final TextEditingController _addressController = TextEditingController();
-  final TextEditingController _emailController = TextEditingController();
-  final TextEditingController _prevSchoolController = TextEditingController();
-  final TextEditingController _emergencyContactController = TextEditingController();
-  final TextEditingController _medicalInfoController = TextEditingController();
-  final TextEditingController _remarksController = TextEditingController();
+  
+  // Search/Filter Controllers
   
   // Search/Filter Controllers
   final TextEditingController _searchController = TextEditingController();
 
-  String? _selectedGender;
-  String? _selectedClass;
-  String? _selectedCategory;
-  String? _selectedBloodGroup;
-  String? _selectedGrade;
-  DateTime? _selectedDob;
+
 
   String _filterStatus = "";
   String _filterClass = "";
@@ -147,6 +162,14 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
   bool _isSubmitting = false;
   bool _isLoading = false;
   final ApiService _apiService = ApiService();
+  
+  // Pending edit arguments from navigation
+  Map<String, dynamic>? _pendingEditArgs;
+  bool _hasCheckedPendingEdit = false;
+
+  Admission? _editingAdmission; // Track if we are editing
+  bool _isDisposed = false;
+  
   // -- Helper Widgets --
 
   Widget _buildUserInfo() {
@@ -194,32 +217,39 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
   @override
   void initState() {
     super.initState();
+    // _loadAdmissions will be called, and it will trigger _handlePendingEdit at the end
     _loadAdmissions();
     _searchController.addListener(_filterAdmissions);
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_hasCheckedPendingEdit) {
+      final args = ModalRoute.of(context)?.settings.arguments;
+      if (args is Map<String, dynamic> && args['action'] == 'edit') {
+        _pendingEditArgs = args;
+        // If data is already loaded, try to handle it now
+        if (!_isLoading && _allAdmissions.isNotEmpty) {
+          _handlePendingEdit();
+        }
+      }
+      _hasCheckedPendingEdit = true;
+    }
+  }
+
+  @override
   void dispose() {
+    _isDisposed = true;
     _searchController.removeListener(_filterAdmissions);
     _searchController.dispose();
-    _studentIdController.dispose();
-    _admissionNoController.dispose();
-    _firstNameController.dispose();
-    _lastNameController.dispose();
-    _parentController.dispose();
-    _parentPhoneController.dispose();
-    _addressController.dispose();
-    _emailController.dispose();
-    _prevSchoolController.dispose();
-    _emergencyContactController.dispose();
-    _medicalInfoController.dispose();
-    _remarksController.dispose();
     super.dispose();
   }
 
   // -- API Methods --
 
   Future<void> _loadAdmissions() async {
+    if (!mounted || _isDisposed) return;
     setState(() {
       _isLoading = true;
     });
@@ -269,10 +299,17 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
           }
         }
 
-        setState(() {
-          _allAdmissions = admissions;
-          _filteredAdmissions = List.from(_allAdmissions);
-        });
+        if (mounted) {
+          setState(() {
+            _allAdmissions = admissions;
+            _filteredAdmissions = List.from(_allAdmissions);
+          });
+        }
+        
+        // Check for pending edit action after loading
+        if (mounted && _pendingEditArgs != null) {
+          _handlePendingEdit();
+        }
       } else {
         // Handle error
         if (mounted) {
@@ -304,6 +341,8 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
 
   Admission? _parseAdmissionFromJson(Map<String, dynamic> json) {
     try {
+      print('Parsing admission JSON: ${json.keys.toList()}');
+      
       // Parse dates
       DateTime? dateOfBirth;
       
@@ -316,6 +355,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
       }
 
       if (dateOfBirth == null) {
+        print('Error: dateOfBirth is null. Raw value: ${json['date_of_birth']}');
         return null;
       }
 
@@ -324,9 +364,11 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
       final studentIdValue = json['student_id']?.toString() ?? json['id']?.toString() ?? '';
       
       if (studentIdValue.isEmpty) {
-        print('Warning: Admission missing student_id: ${json['student_name']}');
+        print('Warning: Admission missing student_id: ${json['student_name']}. Available keys: ${json.keys.toList()}');
         return null; // Skip admissions without student_id
       }
+      
+      print('Successfully parsing admission: $studentIdValue');
       
       return Admission(
         id: studentIdValue.hashCode, // Use hash code for internal ID comparison
@@ -342,11 +384,18 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
         studentId: studentIdValue, // Always set studentId since it's required
         email: json['email'],
         parentPhone: json['parent_phone'],
+        fatherName: json['father_name'],
+        motherName: json['mother_name'],
+        guardianName: json['guardian_name'],
+        fatherPhone: json['father_phone'],
+        motherPhone: json['mother_phone'],
         emergencyContact: json['emergency_contact'],
         medicalInformation: json['medical_information'],
         bloodGroup: json['blood_group'],
         previousSchool: json['previous_school'],
         remarks: json['remarks'],
+        section: json['section'],
+        profilePhotoUrl: _extractProfilePhoto(json),
       );
     } catch (e) {
       print('Error parsing admission: $e');
@@ -354,14 +403,176 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
     }
   }
 
+  String? _extractProfilePhoto(Map<String, dynamic> json) {
+    if (json['profile_photo_url'] != null) {
+      return json['profile_photo_url'] as String;
+    } else if (json['profile_photo'] != null && json['profile_photo'] is Map) {
+      final profilePhoto = json['profile_photo'] as Map<String, dynamic>;
+      return profilePhoto['file_url'] as String?;
+    }
+    return null;
+  }
+
   // -- Logic Methods --
 
+  void _handlePendingEdit() {
+    if (_pendingEditArgs == null) return;
+    
+    final studentId = _pendingEditArgs!['studentId'] as String?;
+    final dbId = _pendingEditArgs!['dbId'] as int?;
+    
+    if (studentId == null && dbId == null) return;
+    
+    try {
+      // Try to find by studentId (String) first
+      Admission? targetAdmission;
+      if (studentId != null) {
+        targetAdmission = _allAdmissions.cast<Admission?>().firstWhere(
+          (a) => a?.studentId == studentId,
+          orElse: () => null,
+        );
+      }
+      
+      // If not found, try by internal ID (hashcode check might not be reliable if generated, strictly use studentId match if possible)
+      // Since we don't store dbId in Admission model explicitly as 'dbId' but as 'id' (hashcode) in current parse
+      // We rely on studentId string mostly.
+      
+      if (targetAdmission != null) {
+        // Clear args so it doesn't open again implicitly
+        _pendingEditArgs = null;
+        // Small delay to ensure UI is ready
+        Future.delayed(const Duration(milliseconds: 100), () {
+          if (mounted) _showEditAdmissionDialog(context, targetAdmission!);
+        });
+      } else {
+        print('Could not find admission for edit: $studentId');
+      }
+    } catch (e) {
+      print('Error handling pending edit: $e');
+    }
+  }
+
+
+
+  void _showEditAdmissionDialog(BuildContext context, Admission admission) {
+    if (!mounted || _isDisposed) return;
+    if (!mounted || _isDisposed) return;
+    
+    // We don't populate controllers anymore because AdmissionForm handles it.
+    // just show the dialog.
+
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 900, maxHeight: 800),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF667EEA),
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(16),
+                    topRight: Radius.circular(16),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Edit Admission',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white),
+                      onPressed: () {
+                        _editingAdmission = null;
+                        _clearForm();
+                        Navigator.pop(dialogContext);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              // Form Content
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: AdmissionForm(
+                    initialData: admission,
+                    isSubmitting: _isSubmitting,
+                    submitLabel: 'Update Admission',
+                    onSubmit: (data, photoBytes) => _handleFormSubmit(data, photoBytes, isUpdate: true, admissionId: admission.studentId, dialogContext: dialogContext),
+                  ),
+                ),
+              ),
+              // Footer (simplified - cancel button only, as submit is now inside AdmissionForm?)
+              // Wait, the AdmissionForm has a submit button.
+              // We should probably NOT have a footer with buttons if the form has one.
+              // BUT, the original design had the button in the footer.
+              // The new AdmissionForm has the button at the bottom.
+              // So we can remove the footer submit button, but keep a Cancel button or "Close" icon in header.
+              // Let's keep a minimal footer or just remove it if the form's button is sufficient.
+              // The form's button is "Submit Admission" or "Update Admission". 
+              // Dialog usually has actions at bottom right.
+              // If we put the button inside the form, it scrolls with the form.
+              // If we want it pinned, we need to extract it or pass key.
+              // For simplicity and "safe" refactoring, let's let it scroll. It's robust.
+              // So I will remove the footer submit button and just leave a "Cancel" if needed, 
+              // or rely on the "Close" icon in header.
+              // Let's keep a minimal footer with just "Cancel" for better UX.
+              Container(
+                 padding: const EdgeInsets.all(20),
+                 child: Row(
+                   mainAxisAlignment: MainAxisAlignment.end,
+                   children: [
+                     TextButton(
+                       onPressed: () => Navigator.pop(dialogContext),
+                       child: const Text('Cancel'),
+                     ),
+                   ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+  void _clearForm() {
+    if (!mounted || _isDisposed) return;
+    // We only need to clear the search filter and editing state
+    _editingAdmission = null;
+    _pendingEditArgs = null;
+    // Note: The AdmissionForm widgets handle their own form clearing when disposed or rebuilt.
+  }
+
   void _filterAdmissions() {
+    if (!mounted || _isDisposed) return;
+    
+    // Safely get search text to avoid "used after disposed" error
+    late final String searchText;
+    try {
+      searchText = _searchController.text;
+    } catch (_) {
+      return; // Controller already disposed
+    }
+
     setState(() {
       _filteredAdmissions = _allAdmissions.where((admission) {
-        final matchesSearch = _searchController.text.isEmpty ||
-            admission.studentName.toLowerCase().contains(_searchController.text.toLowerCase()) ||
-            admission.parentName.toLowerCase().contains(_searchController.text.toLowerCase());
+        final matchesSearch = searchText.isEmpty ||
+            admission.studentName.toLowerCase().contains(searchText.toLowerCase()) ||
+            admission.parentName.toLowerCase().contains(searchText.toLowerCase());
 
         final matchesStatus = _filterStatus.isEmpty || admission.status == _filterStatus;
         final matchesClass = _filterClass.isEmpty || admission.applyingClass == _filterClass;
@@ -371,261 +582,94 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
     });
   }
 
-  Future<void> _addNewAdmissionFromPage() async {
-    // Add email validation check
-    if (_formKey.currentState!.validate() &&
-        _firstNameController.text.trim().isNotEmpty &&
-        _selectedDob != null &&
-        _selectedGender != null &&
-        _selectedClass != null &&
-        _selectedCategory != null &&
-        _emailController.text.trim().isNotEmpty) {  // Email is required
-      
-      setState(() {
-        _isSubmitting = true;
-      });
-
-      try {
-        // Prepare data for API
-        final admissionData = {
-          'student_name': '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}'.trim(),
-          'parent_name': _parentController.text.trim(),
-          'date_of_birth': DateFormat('yyyy-MM-dd').format(_selectedDob!),
-          'gender': _selectedGender!,
-          'applying_class': _selectedClass!,
-          'address': _addressController.text.trim().isEmpty 
-              ? "Address not provided" 
-              : _addressController.text.trim(),  // Ensure address is never empty
-          'category': _selectedCategory!,
-          'status': 'Pending',
-          'email': _emailController.text.trim(),  // ALWAYS include email (required)
-          // Only include admission_number if it's not empty
-          if (_admissionNoController.text.trim().isNotEmpty)
-            'admission_number': _admissionNoController.text.trim(),
-          // student_id is optional - backend will auto-generate if not provided
-          if (_studentIdController.text.trim().isNotEmpty)
-            'student_id': _studentIdController.text.trim(),
-          if (_selectedGrade != null && _selectedGrade!.isNotEmpty)
-            'grade': _selectedGrade!,
-          if (_parentPhoneController.text.trim().isNotEmpty)
-            'parent_phone': _parentPhoneController.text.trim(),
-          if (_emergencyContactController.text.trim().isNotEmpty)
-            'emergency_contact': _emergencyContactController.text.trim(),
-          if (_medicalInfoController.text.trim().isNotEmpty)
-            'medical_information': _medicalInfoController.text.trim(),
-          if (_selectedBloodGroup != null)
-            'blood_group': _selectedBloodGroup!,
-          if (_prevSchoolController.text.trim().isNotEmpty)
-            'previous_school': _prevSchoolController.text.trim(),
-          if (_remarksController.text.trim().isNotEmpty)
-            'remarks': _remarksController.text.trim(),
-        };
-
-        // Call backend API
-        final response = await _apiService.post(
-          Endpoints.admissions,
-          body: admissionData,
-        );
-
-        if (response.success && response.data != null) {
-        // Parse response - backend returns {success, message, data: {...}}
-        final responseData = response.data as Map<String, dynamic>;
-        
-        // Check if response has success field
-        final isSuccess = responseData['success'] as bool? ?? true;
-        
-        if (!isSuccess) {
-          final errorMsg = responseData['message'] ?? responseData['error'] ?? 'Failed to create admission';
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(errorMsg),
-                backgroundColor: Colors.red,
-              ),
-            );
-          }
-          return;
-        }
-        
-        // Admission data will be loaded from server after successful creation
-
-          // Reset Form
-          _studentIdController.clear();
-          _admissionNoController.clear();
-          _firstNameController.clear();
-          _lastNameController.clear();
-          _parentController.clear();
-          _parentPhoneController.clear();
-          _addressController.clear();
-          _emailController.clear();
-          _prevSchoolController.clear();
-          _emergencyContactController.clear();
-          _medicalInfoController.clear();
-          _remarksController.clear();
-          _selectedGender = null;
-          _selectedClass = null;
-          _selectedCategory = null;
-          _selectedBloodGroup = null;
-          _selectedGrade = null;
-          _selectedDob = null;
-
-          // Reload admissions from server
-          await _loadAdmissions();
-          
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text("Application submitted successfully!"),
-                backgroundColor: Color(0xFF667EEA),
-              ),
-            );
-          }
-        } else {
-          // Handle API error
-          String errorMessage = 'Failed to submit application. Please try again.';
-          
-          if (response.data != null && response.data is Map) {
-            final errorData = response.data as Map<String, dynamic>;
-            
-            // Check for validation errors
-            if (errorData['errors'] != null) {
-              final errors = errorData['errors'] as Map<String, dynamic>;
-              final errorList = <String>[];
-              errors.forEach((key, value) {
-                if (value is List) {
-                  errorList.addAll(value.map((e) => '$key: $e').toList());
-                } else {
-                  errorList.add('$key: $value');
-                }
-              });
-              errorMessage = errorList.join(', ');
-            } else {
-              errorMessage = errorData['message'] ?? 
-                            errorData['error'] ?? 
-                            errorMessage;
-            }
-          } else if (response.error != null) {
-            errorMessage = response.error!;
-          }
-          
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(errorMessage),
-                backgroundColor: Colors.red,
-                duration: const Duration(seconds: 5),
-              ),
-            );
-          }
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Error: ${e.toString()}'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-      } finally {
-        if (mounted) {
-          setState(() {
-            _isSubmitting = false;
-          });
-        }
-      }
-    } else {
-      // Update error message to include email
-      String missingFields = '';
-      if (_firstNameController.text.trim().isEmpty) missingFields += 'First Name, ';
-      if (_selectedDob == null) missingFields += 'Date of Birth, ';
-      if (_selectedGender == null) missingFields += 'Gender, ';
-      if (_selectedClass == null) missingFields += 'Class, ';
-      if (_selectedCategory == null) missingFields += 'Category, ';
-      if (_emailController.text.trim().isEmpty) missingFields += 'Email, ';
-      
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Please fill all required fields: ${missingFields.replaceAll(RegExp(r', $'), '')}'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _updateAdmission(Admission updatedAdmission) async {
-    // student_id is required for API calls
-    if (updatedAdmission.studentId == null || updatedAdmission.studentId!.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Error: Admission missing student ID'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-      return;
-    }
+  Future<void> _handleFormSubmit(Map<String, dynamic> data, Uint8List? photoBytes, {bool isUpdate = false, String? admissionId, BuildContext? dialogContext}) async {
+    if (!mounted || _isDisposed) return;
+    
+    setState(() {
+      _isSubmitting = true;
+    });
 
     try {
-      // Prepare update data
-      final updateData = {
-        'student_name': updatedAdmission.studentName,
-        'parent_name': updatedAdmission.parentName,
-        'date_of_birth': DateFormat('yyyy-MM-dd').format(updatedAdmission.dateOfBirth),
-        'gender': updatedAdmission.gender,
-        'applying_class': updatedAdmission.applyingClass,
-        'address': updatedAdmission.address,
-        'category': updatedAdmission.category,
-        if (updatedAdmission.email != null) 'email': updatedAdmission.email,
-        if (updatedAdmission.previousSchool != null) 'previous_school': updatedAdmission.previousSchool,
-        if (updatedAdmission.remarks != null) 'remarks': updatedAdmission.remarks,
-      };
-
-      // Call backend API to update using student_id as PK
-      final response = await _apiService.patch(
-        '${Endpoints.admissions}${updatedAdmission.studentId}/',
-        body: updateData,
-      );
-
-      if (response.success && response.data != null) {
-        // Parse the updated admission from response
-        final updated = _parseAdmissionFromJson(response.data);
-        if (updated != null) {
-          setState(() {
-            final index = _allAdmissions.indexWhere((a) => a.studentId == updated.studentId);
-            if (index != -1) {
-              _allAdmissions[index] = updated;
-              _filterAdmissions();
+        ApiResponse response;
+        
+        if (isUpdate) {
+             final url = '${Endpoints.admissions}$admissionId/';
+             if (photoBytes != null) {
+                  final stringFields = data.map((key, value) => MapEntry(key, value.toString()));
+                  response = await _apiService.uploadFile(
+                    url,
+                    fileBytes: photoBytes,
+                    fileName: 'profile_photo.jpg',
+                    fieldName: 'profile_photo',
+                    method: 'PATCH',
+                    additionalFields: stringFields,
+                  );
+             } else {
+                 response = await _apiService.patch(url, body: data);
+             }
+             
+        } else {
+            data['status'] = 'Pending';
+            
+            if (photoBytes != null) {
+               final stringFields = data.map((key, value) => MapEntry(key, value.toString()));
+               response = await _apiService.uploadFile(
+                 Endpoints.admissions,
+                 fileBytes: photoBytes,
+                 fileName: 'profile_photo.jpg',
+                 fieldName: 'profile_photo',
+                 method: 'POST',
+                 additionalFields: stringFields,
+               );
+            } else {
+                response = await _apiService.post(Endpoints.admissions, body: data);
             }
-          });
         }
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Failed to update: ${response.error ?? "Unknown error"}'),
-              backgroundColor: Colors.red,
-            ),
-          );
+
+        if (!mounted || _isDisposed) return;
+        
+        if (response.success) {
+            
+            if (isUpdate) {
+                 if (mounted) {
+                     ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text("Admission updated successfully"), backgroundColor: Colors.green),
+                     );
+                     Navigator.pop(dialogContext ?? context); // Close dialog using specific context if available
+                 }
+            } else {
+                if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text("Application submitted successfully!"), backgroundColor: Color(0xFF667EEA)),
+                    );
+                    _clearForm();
+                }
+            }
+            _loadAdmissions();
+        } else {
+            if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("Error: ${response.error ?? 'Unknown error'}"), backgroundColor: Colors.red),
+                );
+            }
         }
-      }
+
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error updating admission: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+        if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+               SnackBar(content: Text("Exception: $e"), backgroundColor: Colors.red),
+            );
+        }
+    } finally {
+        if (mounted) {
+            setState(() {
+                _isSubmitting = false;
+            });
+        }
     }
   }
-
   Future<void> _deleteAdmission(int id) async {
+    if (!mounted || _isDisposed) return;
     try {
       // Find the admission to get student_id
       final admission = _allAdmissions.firstWhere((a) => a.id == id);
@@ -645,10 +689,12 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
       
       // Call backend API to delete using student_id as PK
       final response = await _apiService.delete('${Endpoints.admissions}${admission.studentId}/');
+      if (!mounted || _isDisposed) return;
 
       if (response.success) {
         // Reload admissions from server
         await _loadAdmissions();
+        if (!mounted || _isDisposed) return;
         
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -681,6 +727,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
   }
 
   Future<void> _changeStatus(int id, String newStatus) async {
+    if (!mounted || _isDisposed) return;
     try {
       final index = _allAdmissions.indexWhere((a) => a.id == id);
       if (index == -1) return;
@@ -727,6 +774,8 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
         body: updateData,
       );
 
+      if (!mounted || _isDisposed) return;
+
       if (response.success && response.data != null) {
         // If status is Approved, create Student record
         if (newStatus == 'Approved') {
@@ -746,6 +795,8 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
               'address': admission.address,
               'email': admission.email,
               'parent_name': admission.parentName,
+              'applying_class': admission.applyingClass,
+              'section': admission.section,
               if (admission.parentPhone != null)
                 'parent_phone': admission.parentPhone,
               if (admission.emergencyContact != null)
@@ -762,6 +813,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
               Endpoints.students,
               body: studentData,
             );
+            if (!mounted || _isDisposed) return;
           } catch (e) {
             print('Error creating student: $e');
             // Continue even if student creation fails
@@ -815,21 +867,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
   }
 
   // -- Helpers --
-  Future<void> _pickDate(BuildContext context, bool isDob) async {
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2030),
-    );
-    if (picked != null) {
-      setState(() {
-        if (isDob) {
-          _selectedDob = picked;
-        }
-      });
-    }
-  }
+
 
   // -- UI Builders --
   @override
@@ -868,7 +906,11 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                           // Add Application Form (Embedded)
                           _buildSectionTitle("➕", "New Admission Application"),
                           const SizedBox(height: 15),
-                          _buildFormSection(),
+                          AdmissionForm(
+                            isSubmitting: _isSubmitting,
+                            submitLabel: 'Submit Admission',
+                            onSubmit: (data, photoBytes) => _handleFormSubmit(data, photoBytes, isUpdate: false),
+                          ),
                           
                           const SizedBox(height: 30),
                           
@@ -1112,451 +1154,10 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
     );
   }
 
-  Widget _buildFormSection() {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Student ID and Admission Number
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _studentIdController,
-                    decoration: InputDecoration(
-                      labelText: 'Student ID (Optional)',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: TextFormField(
-                    controller: _admissionNoController,
-                    decoration: InputDecoration(
-                      labelText: 'Admission Number *',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Required';
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            // First Name and Last Name
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _firstNameController,
-                    decoration: InputDecoration(
-                      labelText: 'First Name *',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Required';
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: TextFormField(
-                    controller: _lastNameController,
-                    decoration: InputDecoration(
-                      labelText: 'Last Name (Optional)',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            // Parent Name and Parent Phone
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _parentController,
-                    decoration: InputDecoration(
-                      labelText: 'Parent/Guardian Name',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: TextFormField(
-                    controller: _parentPhoneController,
-                    decoration: InputDecoration(
-                      labelText: 'Parent Phone (Optional)',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => _pickDate(context, true),
-                    child: InputDecorator(
-                      decoration: InputDecoration(
-                        labelText: 'Date of Birth',
-                        hintText: 'yyyy-mm-dd',
-                        suffixIcon: const Icon(Icons.calendar_today),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        filled: true,
-                        fillColor: Colors.grey[50],
-                      ),
-                      child: Text(
-                        _selectedDob != null
-                            ? DateFormat('yyyy-MM-dd').format(_selectedDob!)
-                            : 'yyyy-mm-dd',
-                        style: TextStyle(
-                          color: _selectedDob != null ? Colors.black : Colors.grey,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    decoration: InputDecoration(
-                      labelText: 'Gender',
-                      hintText: 'Select Gender',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    initialValue: _selectedGender,
-                    items: const [
-                      DropdownMenuItem(value: 'Male', child: Text('Male')),
-                      DropdownMenuItem(value: 'Female', child: Text('Female')),
-                      DropdownMenuItem(value: 'Other', child: Text('Other')),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedGender = value;
-                      });
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    decoration: InputDecoration(
-                      labelText: 'Applying for Class',
-                      hintText: 'Select Class',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    initialValue: _selectedClass,
-                    items: List.generate(12, (i) {
-                      final className = 'Class ${i + 1}';
-                      return DropdownMenuItem(
-                        value: className,
-                        child: Text(className),
-                      );
-                    }),
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedClass = value;
-                      });
-                    },
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _selectedGrade,
-                    decoration: InputDecoration(
-                      labelText: 'Grade (Optional)',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'A', child: Text('A')),
-                      DropdownMenuItem(value: 'B', child: Text('B')),
-                      DropdownMenuItem(value: 'C', child: Text('C')),
-                      DropdownMenuItem(value: 'D', child: Text('D')),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedGrade = value;
-                      });
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            // Email
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
-                      labelText: 'Email *',  // Mark as required
-                      hintText: 'student@example.com',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Email is required';
-                      }
-                      // Basic email format validation
-                      if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(value.trim())) {
-                        return 'Please enter a valid email address';
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            // Blood Group
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    decoration: InputDecoration(
-                      labelText: 'Blood Group (Optional)',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    initialValue: _selectedBloodGroup,
-                    items: const [
-                      DropdownMenuItem(value: 'A+', child: Text('A+')),
-                      DropdownMenuItem(value: 'A-', child: Text('A-')),
-                      DropdownMenuItem(value: 'B+', child: Text('B+')),
-                      DropdownMenuItem(value: 'B-', child: Text('B-')),
-                      DropdownMenuItem(value: 'AB+', child: Text('AB+')),
-                      DropdownMenuItem(value: 'AB-', child: Text('AB-')),
-                      DropdownMenuItem(value: 'O+', child: Text('O+')),
-                      DropdownMenuItem(value: 'O-', child: Text('O-')),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedBloodGroup = value;
-                      });
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            TextFormField(
-              controller: _addressController,
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: 'Address',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                filled: true,
-                fillColor: Colors.grey[50],
-              ),
-            ),
-            const SizedBox(height: 15),
-            // Emergency Contact and Medical Info
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _emergencyContactController,
-                    decoration: InputDecoration(
-                      labelText: 'Emergency Contact (Optional)',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            TextFormField(
-              controller: _medicalInfoController,
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: 'Medical Information (Optional)',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                filled: true,
-                fillColor: Colors.grey[50],
-              ),
-            ),
-            const SizedBox(height: 15),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    decoration: InputDecoration(
-                      labelText: 'Category',
-                      hintText: 'Select Category',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    initialValue: _selectedCategory,
-                    items: const [
-                      DropdownMenuItem(value: 'General', child: Text('General')),
-                      DropdownMenuItem(value: 'OBC', child: Text('OBC')),
-                      DropdownMenuItem(value: 'SC', child: Text('SC')),
-                      DropdownMenuItem(value: 'ST', child: Text('ST')),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedCategory = value;
-                      });
-                    },
-                  ),
-                ),
-              ],
-            ),
-            TextFormField(
-              controller: _prevSchoolController,
-              decoration: InputDecoration(
-                labelText: 'Previous School (Optional)',
-                hintText: 'Enter previous school name',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                filled: true,
-                fillColor: Colors.grey[50],
-              ),
-            ),
-            const SizedBox(height: 15),
-            TextFormField(
-              controller: _remarksController,
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: 'Remarks (Optional)',
-                hintText: 'Enter any additional remarks',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                filled: true,
-                fillColor: Colors.grey[50],
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _isSubmitting ? null : _addNewAdmissionFromPage,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF667EEA),
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  disabledBackgroundColor: Colors.grey,
-                ),
-                child: _isSubmitting
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                        ),
-                      )
-                    : const Text(
-                        'Submit Application',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+
 
   Widget _buildSearchFilterSection() {
+    if (_isDisposed) return const SizedBox.shrink();
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -1691,27 +1292,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
       );
     }
 
-    if (_filteredAdmissions.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(40.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.inbox, size: 64, color: Colors.grey[400]),
-              const SizedBox(height: 16),
-              Text(
-                _allAdmissions.isEmpty 
-                  ? 'No admissions found. Add a new admission to get started.'
-                  : 'No admissions match your search criteria.',
-                style: TextStyle(fontSize: 16, color: Colors.grey[600]),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1789,20 +1370,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
     );
   }
 
-  void _showEditAdmissionDialog(BuildContext context, Admission admission) {
-    showDialog(
-      context: context,
-      builder: (context) => _AdmissionFormDialog(
-        admission: admission,
-        onSave: (updatedAdmission) async {
-          await _updateAdmission(updatedAdmission);
-          if (mounted) {
-            Navigator.of(context).pop();
-          }
-        },
-      ),
-    );
-  }
+
 }
 
 class _NavItem extends StatelessWidget {
@@ -2098,8 +1666,11 @@ class _AdmissionDetailDialog extends StatelessWidget {
               if (admission.studentId != null) _DetailItem('Student ID', admission.studentId!),
               if (admission.admissionNumber != null) _DetailItem('Admission Number', admission.admissionNumber!),
               _DetailItem('Student Name', admission.studentName),
-              _DetailItem('Parent/Guardian', admission.parentName),
-              if (admission.parentPhone != null) _DetailItem('Parent Phone', admission.parentPhone!),
+              if (admission.fatherName != null) _DetailItem('Father Name', admission.fatherName!),
+              if (admission.motherName != null) _DetailItem('Mother Name', admission.motherName!),
+              if (admission.guardianName != null) _DetailItem('Guardian Name', admission.guardianName!),
+              if (admission.fatherPhone != null) _DetailItem('Father Phone', admission.fatherPhone!),
+              if (admission.motherPhone != null) _DetailItem('Mother Phone', admission.motherPhone!),
               _DetailItem('Date of Birth', DateFormat('MMM dd, yyyy').format(admission.dateOfBirth)),
               _DetailItem('Gender', admission.gender),
               if (admission.bloodGroup != null) _DetailItem('Blood Group', admission.bloodGroup!),
@@ -2139,193 +1710,8 @@ class _DetailItem extends StatelessWidget {
   }
 }
 
-class _AdmissionFormDialog extends StatefulWidget {
-  final Admission? admission;
-  final Function(Admission) onSave;
 
-  const _AdmissionFormDialog({this.admission, required this.onSave});
 
-  @override
-  State<_AdmissionFormDialog> createState() => _AdmissionFormDialogState();
-}
-
-class _AdmissionFormDialogState extends State<_AdmissionFormDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late TextEditingController _studentNameController;
-  late TextEditingController _parentNameController;
-  late TextEditingController _addressController;
-  late TextEditingController _emailController;
-  late TextEditingController _previousSchoolController;
-  late TextEditingController _remarksController;
-
-  DateTime? _dateOfBirth;
-  String? _gender;
-  String? _applyingClass;
-  String? _category;
-
-  @override
-  void initState() {
-    super.initState();
-    final admission = widget.admission;
-    _studentNameController = TextEditingController(text: admission?.studentName ?? '');
-    _parentNameController = TextEditingController(text: admission?.parentName ?? '');
-    _addressController = TextEditingController(text: admission?.address ?? '');
-    _emailController = TextEditingController(text: admission?.email ?? '');
-    _previousSchoolController = TextEditingController(text: admission?.previousSchool ?? '');
-    _remarksController = TextEditingController(text: admission?.remarks ?? '');
-    _dateOfBirth = admission?.dateOfBirth;
-    _gender = admission?.gender;
-    _applyingClass = admission?.applyingClass;
-    _category = admission?.category;
-  }
-
-  @override
-  void dispose() {
-    _studentNameController.dispose();
-    _parentNameController.dispose();
-    _addressController.dispose();
-    _emailController.dispose();
-    _previousSchoolController.dispose();
-    _remarksController.dispose();
-    super.dispose();
-  }
-
-  void _submitForm() {
-    if (_formKey.currentState!.validate()) {
-      if (_dateOfBirth == null || _gender == null || _applyingClass == null || _category == null) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please fill all required fields')));
-        return;
-      }
-
-      final admission = Admission(
-        id: widget.admission?.id ?? DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        studentName: _studentNameController.text.trim(),
-        parentName: _parentNameController.text.trim(),
-        dateOfBirth: _dateOfBirth!,
-        gender: _gender!,
-        applyingClass: _applyingClass!,
-        address: _addressController.text.trim(),
-        category: _category!,
-        status: widget.admission?.status ?? 'Pending',
-        admissionNumber: widget.admission?.admissionNumber,
-        studentId: widget.admission?.studentId, // Preserve student_id when editing
-        email: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
-        previousSchool: _previousSchoolController.text.trim().isEmpty ? null : _previousSchoolController.text.trim(),
-        remarks: _remarksController.text.trim().isEmpty ? null : _remarksController.text.trim(),
-      );
-
-      widget.onSave(admission);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 700, maxHeight: 800),
-        padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(widget.admission == null ? 'New Admission' : 'Edit Admission', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                  IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
-                ],
-              ),
-              const Divider(),
-              Expanded(
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      Row(children: [
-                        Expanded(child: _buildTextField("Student Name *", _studentNameController)),
-                        const SizedBox(width: 16),
-                        Expanded(child: _buildTextField("Parent Name *", _parentNameController)),
-                      ]),
-                      const SizedBox(height: 16),
-                      Row(children: [
-                        Expanded(child: _buildDateField("Date of Birth *", _dateOfBirth, (d) => setState(() => _dateOfBirth = d))),
-                        const SizedBox(width: 16),
-                        Expanded(child: _buildDropdown("Gender *", ["Male", "Female", "Other"], _gender, (v) => setState(() => _gender = v))),
-                      ]),
-                      const SizedBox(height: 16),
-                      Row(children: [
-                         Expanded(child: _buildDropdown("Class *", List.generate(12, (i) => "Class ${i + 1}"), _applyingClass, (v) => setState(() => _applyingClass = v))),
-                      ]),
-                      const SizedBox(height: 16),
-                      _buildTextField("Address *", _addressController, maxLines: 2),
-                      const SizedBox(height: 16),
-                      Row(children: [
-                        Expanded(child: _buildDropdown("Category *", ["General", "OBC", "SC", "ST", "EWS"], _category, (v) => setState(() => _category = v))),
-                      ]),
-                      const SizedBox(height: 16),
-                      Row(children: [
-                         Expanded(child: _buildTextField("Email", _emailController, isRequired: false)),
-                         const SizedBox(width: 16),
-                         Expanded(child: _buildTextField("Prev. School", _previousSchoolController, isRequired: false)),
-                      ]),
-                      const SizedBox(height: 16),
-                      _buildTextField("Remarks", _remarksController, maxLines: 2, isRequired: false),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: _submitForm,
-                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF667EEA), foregroundColor: Colors.white),
-                    child: Text(widget.admission == null ? 'Submit' : 'Update'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTextField(String label, TextEditingController ctrl, {bool isRequired = true, int maxLines = 1}) {
-    return TextFormField(
-      controller: ctrl,
-      maxLines: maxLines,
-      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
-      validator: isRequired ? (v) => v == null || v.isEmpty ? 'Required' : null : null,
-    );
-  }
-
-  Widget _buildDropdown(String label, List<String> items, String? val, Function(String?) onChanged) {
-    return DropdownButtonFormField<String>(
-      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
-      initialValue: val,
-      items: items.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-      onChanged: onChanged,
-    );
-  }
-
-  Widget _buildDateField(String label, DateTime? date, Function(DateTime) onPick) {
-    return InkWell(
-      onTap: () async {
-        final d = await showDatePicker(context: context, initialDate: date ?? DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime.now());
-        if (d != null) onPick(d);
-      },
-      child: InputDecorator(
-        decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
-        child: Text(date == null ? 'Select Date' : DateFormat('MMM dd, yyyy').format(date)),
-      ),
-    );
-  }
-}
 
 // Glass Container Widget
 class GlassContainer extends StatelessWidget {
@@ -2381,4 +1767,3 @@ class GlassContainer extends StatelessWidget {
     );
   }
 }
-

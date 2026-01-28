@@ -4,8 +4,10 @@ Serializers for student_parent app
 from rest_framework import serializers
 from .models import Parent, Notification, Fee, Communication, ChatMessage, ChatGroup
 from main_login.serializer_mixins import SchoolIdMixin
-from management_admin.serializers import StudentSerializer
 from main_login.serializers import UserSerializer
+from management_admin.serializers import TeacherSerializer, StudentSerializer, DepartmentSerializer
+from teacher.serializers import ProjectSerializer
+from teacher.models import StudentProject, Project
 
 
 class ParentSerializer(SchoolIdMixin, serializers.ModelSerializer):
@@ -14,11 +16,12 @@ class ParentSerializer(SchoolIdMixin, serializers.ModelSerializer):
     students = StudentSerializer(many=True, read_only=True)
     school_id = serializers.SerializerMethodField()
     school_name = serializers.SerializerMethodField()
+    logo_url = serializers.SerializerMethodField()
     
     class Meta:
         model = Parent
         fields = [
-            'id', 'school_id', 'school_name', 'user', 'students', 'phone', 'address',
+            'id', 'school_id', 'school_name', 'logo_url', 'user', 'students', 'phone', 'address',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
@@ -65,6 +68,30 @@ class ParentSerializer(SchoolIdMixin, serializers.ModelSerializer):
         import logging
         logger = logging.getLogger(__name__)
         logger.warning(f"Parent {obj.id}: No school_name found. Students count: {obj.students.count()}")
+        return None
+
+    def get_logo_url(self, obj):
+        """Get school logo URL directly in profile"""
+        # Try to find school via students
+        from super_admin.models import School
+        
+        # Priority 1: Direct school_id on parent
+        if obj.school_id:
+            school = School.objects.filter(school_id=obj.school_id).first()
+            if school and school.logo:
+                request = self.context.get('request')
+                if request:
+                    return request.build_absolute_uri(school.logo.url)
+                return school.logo.url
+        
+        # Priority 2: From students
+        students = obj.students.all().select_related('school')
+        for student in students:
+            if student and student.school and student.school.logo:
+                request = self.context.get('request')
+                if request:
+                    return request.build_absolute_uri(student.school.logo.url)
+                return student.school.logo.url
         return None
 
 
@@ -264,3 +291,97 @@ class ChatMessageSerializer(SchoolIdMixin, serializers.ModelSerializer):
         
         return data
 
+
+class StudentProjectViewSerializer(serializers.ModelSerializer):
+    """
+    Simplified serializer for Student to view Projects - avoids nested serializer UUID issues.
+    Uses SerializerMethodFields to fetch related data directly instead of nested serializers.
+    """
+    school_id = serializers.CharField(read_only=True)  # Explicit CharField to avoid UUID validation
+    teacher_name = serializers.SerializerMethodField()
+    teacher_email = serializers.SerializerMethodField()
+    class_name = serializers.SerializerMethodField()
+    status = serializers.SerializerMethodField()
+    progress = serializers.SerializerMethodField()
+    grade = serializers.SerializerMethodField()
+    submission_date = serializers.SerializerMethodField()
+    feedback = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Project
+        fields = [
+            'id', 'school_id', 'title', 'subject', 'description', 
+            'due_date', 'file', 'created_at', 'updated_at',
+            'teacher_name', 'teacher_email', 'class_name',
+            'status', 'progress', 'grade', 'submission_date', 'feedback'
+        ]
+        read_only_fields = ['id', 'school_id', 'created_at', 'updated_at']
+
+    def get_teacher_name(self, obj):
+        """Get teacher name from related teacher object"""
+        try:
+            if obj.teacher:
+                return obj.teacher.name
+        except Exception:
+            pass
+        return None
+    
+    def get_teacher_email(self, obj):
+        """Get teacher email from related user"""
+        try:
+            if obj.teacher and obj.teacher.user:
+                return obj.teacher.user.email
+        except Exception:
+            pass
+        return None
+    
+    def get_class_name(self, obj):
+        """Get class name from related class object"""
+        try:
+            if obj.class_obj:
+                return f"{obj.class_obj.name} - {obj.class_obj.section}" if obj.class_obj.section else obj.class_obj.name
+        except Exception:
+            pass
+        return None
+
+    def _get_student_project(self, project):
+        request = self.context.get('request')
+        if not request or not request.user.is_authenticated:
+            return None
+            
+        try:
+            # Try to get student profile from user
+            from management_admin.models import Student
+            student = Student.objects.filter(user=request.user).first()
+            
+            if not student:
+                return None
+                
+            # Get StudentProject record
+            return StudentProject.objects.filter(
+                project=project,
+                student=student
+            ).first()
+        except Exception:
+            return None
+
+    def get_status(self, obj):
+        sp = self._get_student_project(obj)
+        return sp.status if sp else 'pending'
+    
+    def get_progress(self, obj):
+        """Get student's project progress"""
+        sp = self._get_student_project(obj)
+        return sp.progress if sp else 0
+
+    def get_grade(self, obj):
+        sp = self._get_student_project(obj)
+        return sp.grade if sp else None
+
+    def get_submission_date(self, obj):
+        sp = self._get_student_project(obj)
+        return sp.submission_date if sp else None
+        
+    def get_feedback(self, obj):
+        sp = self._get_student_project(obj)
+        return sp.feedback if sp else None
